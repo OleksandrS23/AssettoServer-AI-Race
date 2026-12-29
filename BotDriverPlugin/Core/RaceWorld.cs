@@ -95,6 +95,10 @@ public sealed class ExternalCar
     public float Accel { get; internal set; }
     /// <summary>World time (s) the position belongs to; the bots extrapolate from there to their own time.</summary>
     public double At { get; internal set; } = double.NaN;
+    /// <summary>Where the car is along the pit lane, how far beside it (m), and its speed along it. NaN = nowhere near.</summary>
+    internal float PitS = float.NaN, PitOffset, PitSpeed;
+    /// <summary>Standing in his own box (set from outside): never in the way, even where the boxes are right on the pit lane.</summary>
+    public bool InOwnBox { get; set; }
     internal float PrevSpeed;
     internal double PrevAt = double.NaN;
     /// <summary>Completed laps of this car in the current race (set from outside, used for blue flags).</summary>
@@ -786,6 +790,7 @@ public sealed partial class RaceWorld
         {
             car.Valid = false;
             car.PrevAt = double.NaN;
+            car.PitS = float.NaN;
             return;
         }
 
@@ -813,6 +818,10 @@ public sealed partial class RaceWorld
         int i = p.Index;
         // only relevant while on (or near) the track surface
         car.Valid = p.Offset > -Line.RoomMinus[i] - 4 && p.Offset < Line.RoomPlus[i] + 4 && MathF.Abs(p.Height) < 6;
+        // out of place here: look round the whole lap next time. A car leaving the pits can be nearer to another part of the track, and
+        // would be taken for a car beside that part (nobody would see it) until it is far away from there
+        if (!car.Valid) car.HintIndex = -1;
+        LocateInPitLane(car, position, velocity);
     }
 
     /// <summary>A human car touched this bot. The bot gives way: loses some speed and moves away.</summary>
@@ -1445,7 +1454,9 @@ public sealed partial class RaceWorld
                 {
                     float other = target.Value.Offset - me.OvertakeSide * (tLatClear + 0.2f);
                     bool insideOnly = me.Driver.Personality.InsideLine >= 0.5f && NextCornerSign(myS, 250) is var cs && cs != 0 && MathF.Sign(other - target.Value.Offset) != cs;
-                    if (!insideOnly && other >= minOff && other <= maxOff && LaneFree(me, other, myS, -(me.Car.Length + 3), ds + 15, target.Value.Id, ignoreFasterAhead: true))
+                    // with my nose beside a player's rear wheel the other side is only free once I'm back behind him, not through his tail
+                    bool throughHim = !target.Value.IsBot && ds < lengths + 0.5f;
+                    if (!throughHim && !insideOnly && other >= minOff && other <= maxOff && LaneFree(me, other, myS, -(me.Car.Length + 3), ds + 15, target.Value.Id, ignoreFasterAhead: true))
                     {
                         me.OvertakeSide = -me.OvertakeSide;
                         me.TargetOffset = other;
@@ -1645,6 +1656,12 @@ public sealed partial class RaceWorld
                 float vFollow = aSpeed + (aheadGap - followGap) * 0.8f;
                 vFollow = MathF.Min(vFollow, SafeClosingSpeed(me, a, aSpeed, aheadGap));
                 vTarget = MathF.Min(vTarget, MathF.Max(0, vFollow));
+            }
+            else if (!a.IsBot && !me.Diving && closing > 0 && !RoomToPass(me, a, myS, aheadGap, closing))
+            {
+                // beside a player's lane, but the road gets too narrow for two before I'm past him: stay behind while there is time to,
+                // instead of being squeezed into his tail
+                vTarget = MathF.Min(vTarget, MathF.Max(0, a.Speed + MathF.Min(0, a.Accel) * 0.25f + (aheadGap - 3) * 0.8f));
             }
         }
 
@@ -2009,6 +2026,15 @@ public sealed partial class RaceWorld
         return speed + MathF.Sqrt(2 * spare * MathF.Max(0, gap - 1));
     }
 
+    /// <summary>Whether the road stays wide enough beside <paramref name="o"/> until I'm past him, at the speeds of now.</summary>
+    private bool RoomToPass(RaceBot me, in Neighbor o, float myS, float gap, float closing)
+    {
+        float time = (gap + me.Car.Length + o.Length) / MathF.Max(1, closing);
+        var (rm, rp) = Line.MinRoom(myS, Math.Clamp(time * me.Speed, 20, 150));
+        float half = me.Car.Width / 2, between = half + o.Width / 2 + 0.1f;
+        return me.Offset > o.Offset ? o.Offset + between <= rp - half + 0.3f : o.Offset - between >= -rm + half - 0.3f;
+    }
+
     private Neighbor? FindNeighbor(int id)
     {
         foreach (var n in _neighbors)
@@ -2114,6 +2140,7 @@ public sealed partial class RaceWorld
         float launchSlip = LaunchSlipSpeed(me);
         if (launchSlip > 0) me.RearSlip = MathF.Max(me.RearSlip, 1 + launchSlip / MathF.Max(me.Speed, 1.5f));
 
+        float latBefore = me.LateralSpeed;
         // lateral movement: smooth, limited lateral speed and acceleration (not while running wide, the car can't turn tighter)
         if (!me.Overspeed)
         {
@@ -2143,6 +2170,7 @@ public sealed partial class RaceWorld
             }
             me.LateralSpeed += Math.Clamp(desiredLat - me.LateralSpeed, -latAcc * dt, latAcc * dt);
         }
+        EaseToEdge(me, latBefore, dt);
         me.Offset += me.LateralSpeed * dt;
 
         // keep on the road (or on the grass next to it after a mistake)
@@ -2190,7 +2218,9 @@ public sealed partial class RaceWorld
                     if (side || ds > 0) BotContact(me, o.Bot!, side, dOff, ds);
                     else BotContact(o.Bot!, me, false, -dOff, -ds);
                 }
-                if (latPen < longPen && MathF.Abs(dOff) > 0.05f)
+                // mostly behind a player and well into him (the road got narrow beside him): back out, sliding along him leads nowhere
+                bool backOut = !o.IsBot && ds > longClear * 0.55f && latPen > 0.25f;
+                if (!backOut && latPen < longPen && MathF.Abs(dOff) > 0.05f)
                 {
                     // mostly side by side: slide apart, at most 8 cm per step (8 m/s): a deep overlap resolved in one step is a visible
                     // sideways jump on the clients' screens; the sideways speeds below keep them moving apart

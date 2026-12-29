@@ -366,7 +366,7 @@ public sealed partial class RaceWorld
         {
             bot.Speed = 0;
             bot.Accel = 0;
-            if (_now >= bot.PitServiceUntil)
+            if (_now >= bot.PitServiceUntil && !PlayerPassingBox(bot))
             {
                 float stopTime = (float)(_now - bot.PitStoppedAt);
                 bot.Fuel = MathF.Min(bot.Car.FuelCapacity, bot.Fuel + bot.PitFuelToAdd);
@@ -441,6 +441,7 @@ public sealed partial class RaceWorld
             if (o.Pit == PitPhase.Stopped && MathF.Abs(o.PitBoxOffset) > 2) continue;
             target = MathF.Min(target, MathF.Max(0, o.Speed + (gap - 3) * 0.8f));
         }
+        target = MathF.Min(target, PitTrafficSpeed(bot, lane));
 
         if (target > v)
         {
@@ -474,9 +475,11 @@ public sealed partial class RaceWorld
         if (delta > 0 && delta < 200) bot.Distance += delta;
         bot.Offset = lane.TrackOffsetAt(bot.PitS);
 
-        if (bot.PitS >= lane.Length - 0.5f)
+        // back on the road the bot drives like everywhere else, with an eye on everybody: not on along the recorded pit lane
+        bool onRoad = bot.PitServiced && bot.PitS >= lane.RejoinS && bot.PitS > bot.PitBoxS + 20;
+        if (onRoad || bot.PitS >= lane.Length - 0.5f)
         {
-            // back on the racing line
+            // next to the racing line
             bot.Pit = PitPhase.None;
             bot.PitReason = "";
             bot.TargetOffset = bot.Offset;
@@ -484,6 +487,103 @@ public sealed partial class RaceWorld
             bot.ReturnToLineAfter = _now + 1;
             bot.CautiousUntil = _now + 2;
         }
+    }
+
+    // ------------------------------------------------------------------ players in and around the pit lane
+
+    private void LocateInPitLane(ExternalCar car, Vector3 position, Vector3 velocity)
+    {
+        car.PitS = float.NaN;
+        if (PitLane is not { } lane) return;
+        var (s, off) = lane.Project(position);
+        int i = lane.IndexAt(s);
+        if (MathF.Abs(off) > 12 || Vector3.DistanceSquared(position, lane.Position[i]) > 15 * 15) return;
+        car.PitS = s;
+        car.PitOffset = off;
+        car.PitSpeed = Vector3.Dot(velocity, lane.Forward[i]);
+    }
+
+    /// <summary>Where a player is along the pit lane at this step (his last position moved on with his speed).</summary>
+    private float PitSNow(ExternalCar e)
+        => e.PitS + e.PitSpeed * (double.IsNaN(e.At) ? 0 : Math.Clamp((float)(_now - e.At), -0.1f, 0.35f));
+
+    /// <summary>A player drives past the box right now: the bot doesn't pull out in front of him.</summary>
+    private bool PlayerPassingBox(RaceBot bot)
+    {
+        foreach (var e in Externals)
+        {
+            if (float.IsNaN(e.PitS) || e.PitSpeed < 2 || MathF.Abs(e.PitOffset) > 3) continue;
+            float gap = PitSNow(e) - bot.PitS;
+            if (gap > -(10 + 1.5f * e.PitSpeed) && gap < 10) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Highest speed that respects the others on the way through the pits: players in the pit lane, everybody on the parts that run on
+    /// the track, and players coming past where the pit lane joins the road.
+    /// </summary>
+    private float PitTrafficSpeed(RaceBot bot, PitLane lane)
+    {
+        if (bot.GhostUntil > _now) return float.MaxValue;
+        float limit = float.MaxValue;
+        float half = bot.Car.Length / 2, myWidth = bot.Car.Width;
+        bool toBox = !bot.PitServiced && bot.PitBoxS >= 0;
+        // where the bot is heading across the lane: into its box, or the middle
+        float heading = toBox && bot.PitBoxS - bot.PitS < 25 ? bot.PitBoxOffset : 0;
+        float decel = MathF.Max(2, bot.Car.BrakeAt(bot.Speed, DriverProfile.CornerSkill(bot.Driver.Pace) * Settings.GripFactor * bot.CarGrip) * 0.6f);
+        bool waiting = false;
+
+        void Behind(float gap, float speed)
+        {
+            float v = MathF.Max(0, speed);
+            limit = MathF.Min(limit, MathF.Max(0, MathF.Min(v + (gap - 3) * 0.8f, v + MathF.Sqrt(2 * decel * MathF.Max(0, gap - 2)))));
+        }
+
+        foreach (var e in Externals)
+        {
+            if (float.IsNaN(e.PitS) || (e.InOwnBox && MathF.Abs(e.PitSpeed) < 1)) continue;
+            float s = PitSNow(e), gap = s - bot.PitS - half - e.Length / 2;
+            if (s < bot.PitS || gap > 80) continue;
+            if (toBox && s - e.Length / 2 > bot.PitBoxS + half) continue; // beyond my box
+            float clear = (myWidth + e.Width) / 2 + 0.2f;
+            // on the move beside the lane: pulling out of his box (he goes first)
+            if (MathF.Abs(e.PitSpeed) > 1 && s > lane.LimiterStart && s < lane.RejoinS) clear += 1.5f;
+            if (MathF.Abs(e.PitOffset - heading) > clear && MathF.Abs(e.PitOffset - bot.PitLateral) > clear) continue;
+            Behind(gap, e.PitSpeed);
+            waiting |= gap < 8 && e.PitSpeed < 1;
+        }
+
+        // the ends of the pit lane run on the track
+        float myS = Line.WrapS((float)bot.Distance);
+        bool leaving = bot.PitServiced && bot.PitS > bot.PitBoxS;
+        bool merging = leaving && bot.PitS > lane.RejoinS - 70;
+        if (merging || !leaving && bot.PitS < lane.LimiterStart)
+        {
+            float mine = bot.Offset + bot.PitLateral, meet = merging ? lane.TrackOffsetAt(lane.RejoinS) : mine;
+            foreach (var o in _neighbors)
+            {
+                if (o.IsBot && (o.Id == bot.Id || o.Bot!.InPitLane || o.Bot.GhostUntil > _now)) continue;
+                float clear = (myWidth + o.Width) / 2 + 0.5f;
+                if (MathF.Abs(o.Offset - mine) > clear && MathF.Abs(o.Offset - meet) > clear) continue;
+                float ds = Line.Delta(myS, o.S), lengths = half + o.Length / 2;
+                if (ds > lengths)
+                {
+                    if (ds < 80) Behind(ds - lengths, o.Speed);
+                }
+                else if (merging && !o.IsBot && o.Speed > 3 && ds > -(lengths + 3 + MathF.Max(0, o.Speed - bot.Speed) * 2.5f))
+                    limit = MathF.Min(limit, MathF.Max(3, MathF.Min(o.Speed - 6, Settings.PitSpeedLimit))); // a player comes past: he goes first
+            }
+        }
+
+        // a player left his car standing in the pit lane: after a while the bot goes through as a ghost, like on the track
+        if (waiting && GhostAfter > 0 && !double.IsNaN(bot.StoppedSince) && _now - bot.StoppedSince > GhostAfter)
+        {
+            bot.GhostUntil = _now + GhostDuration;
+            bot.IgnorePlayersUntil = bot.GhostUntil;
+            bot.GhostCount++;
+        }
+        return limit;
     }
 
     private static float Smooth(float x)

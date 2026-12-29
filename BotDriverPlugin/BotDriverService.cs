@@ -538,6 +538,8 @@ public sealed partial class BotDriverService : IHostedService, IDrivenCars
             // the last position update is already a little old (network delay): the world extrapolates it from its timestamp
             // to every simulation step (speed and braking), so the bots see where the car is now
             double at = Math.Max(car.Status.Timestamp / 1000.0, now - 0.3);
+            int box = _track!.Info.PitBoxes.FindIndex(p => p.Index == car.SessionId);
+            ext.InOwnBox = box >= 0 && Vector3.DistanceSquared(_track.Info.PitBoxes[box].Position, car.Status.Position) < 9;
             world.UpdateExternal(ext, car.Status.Position, car.Status.Velocity, active, at);
             ext.Laps = session.Results != null && session.Results.TryGetValue(car.SessionId, out var res) ? (int)res.NumLaps : 0;
         }
