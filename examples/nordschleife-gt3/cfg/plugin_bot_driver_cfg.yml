@@ -65,6 +65,8 @@ LineErrors: true
 GrassMoments: true
 # The bodies lean on their springs in corners, under braking and on the gas (only looks, lap times stay the same)
 BodyMotion: true
+# The weight moves between the axles and changes the grip: slides get a cause, and the cars drive corners with a small slip angle
+WeightAndTyres: true
 # Light touches in close fights
 BotContacts: true
 # Damage from contacts (uses DAMAGE_MULTIPLIER), repaired in the pits; 1.0 = 100 %

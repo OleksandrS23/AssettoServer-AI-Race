@@ -34,6 +34,10 @@ Webseiten: [`WebPortalPlugin`](../WebPortalPlugin/README.md). Rotation, Klassen,
   mal früher, mal später und rollen dann in die Kurve, warten nach dem Scheitelpunkt einen Moment mit dem Vollgas oder gehen in
   der Kurve kurz vom Gas. Statt überall gleichmäßig langsamer zu sein, verlieren sie ihre Zeit so wie Menschen: ungleichmäßig.
 - **Gras** (`GrassMoments`): Ab und zu kommt ein Bot mit zwei Rädern aufs Gras und verliert dabei etwas Tempo.
+- **Gewicht und Reifen** (`WeightAndTyres`): Beim Bremsen wandert das Gewicht nach vorn, beim Gasgeben nach hinten, und eine Achse hat so viel
+  Grip, wie Gewicht auf ihr liegt. Rutscher haben damit einen Grund: zu viel Gas in einer langsamen Kurve oder ein leichtes Heck beim
+  Bremsen. Ein starkes Auto mit Heckantrieb rutscht öfter als ein GT3. In Kurven fahren die Autos mit einem kleinen Schräglaufwinkel.
+  Die Stärke in % bedeutet weiter dieselbe Rundenzeit. Die Räder werden nicht einzeln simuliert.
 - **Karosserie** (`BodyMotion`): Die Autos der Bots neigen sich wie die der Spieler: in Kurven nach außen, beim Bremsen mit der Nase nach
   unten, beim Beschleunigen mit dem Heck. Gewicht, Federn und Stabilisatoren kommen aus den Daten des Autos: ein Straßenauto neigt sich
   deutlich, ein GT3 wenig. Das ist nur Optik, Fahrweise und Rundenzeiten bleiben gleich.
@@ -152,7 +156,7 @@ Weitere Optionen: `Practice`/`Qualifying` (`Drive` oder `Parked`), `SlipstreamSt
 
 Renn-Verhalten: `ImpatienceSeconds`, `FlashLights`, `FlashLightsDaytime`, `BlueFlags`, `YellowFlags`, `RainGripLoss`.
 
-Menschliches Verhalten: `HumanErrors`, `HumanErrorsBelow`, `HumanErrorsFull`, `Spins`, `LineErrors`, `GrassMoments`, `BodyMotion`, `BotContacts`, `BotDamage`,
+Menschliches Verhalten: `HumanErrors`, `HumanErrorsBelow`, `HumanErrorsFull`, `Spins`, `LineErrors`, `GrassMoments`, `WeightAndTyres`, `BodyMotion`, `BotContacts`, `BotDamage`,
 `BotDamageFactor`, `RainCaution`, `HighBeams`, `HighBeamRange`, `UsePersonalities`, `Personalities`, `YellowFlagChat`,
 `ChatLanguage`, `UnstuckSeconds`, `GhostAfterSeconds`. Jede dieser Funktionen lässt sich mit `false` abschalten, während der Sitzung auch per Chat (siehe unten).
 

@@ -282,6 +282,7 @@ public sealed partial class RaceBot
     /// <summary>Visual yaw of the car body relative to its direction of travel (rad, + = towards +offset).</summary>
     public float Yaw { get; internal set; }
     internal float SteerExtraDeg, RearSlip = 1f;
+    internal bool LightRearRolled;
     internal bool FrontLock;
     internal double MarginOverrideUntil;
     /// <summary>Stuck in a cluster of stopped cars: sorting it out.</summary>
@@ -488,6 +489,8 @@ public sealed class RaceWorldSettings
     public bool GrassMoments { get; set; } = true;
     /// <summary>The bodies lean on their springs: out of the corners, nose down under braking, tail down on the gas. Only looks.</summary>
     public bool BodyMotion { get; set; } = true;
+    /// <summary>Weight that moves between the axles and tyres with a limited grip: traction, slides and slip angles (RaceWorld.Weight.cs).</summary>
+    public bool WeightAndTyres { get; set; } = true;
     /// <summary>Imprecise lines of weaker bots: missed apexes, early turn-in, running wide, early braking, hesitant throttle.</summary>
     public bool LineErrors { get; set; } = true;
     /// <summary>How far beyond the track edge (m, car centre) a bot may get.</summary>
@@ -1378,6 +1381,7 @@ public sealed partial class RaceWorld
             RollBrakingMistake(me);
         me.InBrakingZone = braking;
         CornerExitMistakes(me);
+        if (Settings.WeightAndTyres) LightRear(me);
         Aquaplaning(me);
 
         // ---- overtake bookkeeping
@@ -2073,6 +2077,7 @@ public sealed partial class RaceWorld
             // in a fight the attacker gets on the power earlier and harder out of the corner
             if (me.OvertakeTargetId >= 0) full *= 1.02f + 0.04f * AttackOf(me);
             full *= LaunchTraction(me);
+            if (Settings.WeightAndTyres && me.Clone == null) full = MathF.Min(full, TractionLimit(me, phys) - drag);
             UpdateGear(me, v);
             // the exit after a pass into a corner: the attacker's tight line costs drive, the one passed gets on the power earlier
             if (_now < me.CompromisedUntil) full *= 0.8f;
@@ -2104,6 +2109,7 @@ public sealed partial class RaceWorld
             me.Spool += (me.Throttle - me.Spool) * MathF.Min(1, dt / (me.Throttle > me.Spool ? me.Car.SpoolUp : me.Car.SpoolDown));
         me.Accel = accel;
         me.Speed = MathF.Max(0, v);
+        UpdateWeight(me, dt, phys);
         if (MistakeIntegrate(me, dt, pace * 1.04f)) return;
         float launchSlip = LaunchSlipSpeed(me);
         if (launchSlip > 0) me.RearSlip = MathF.Max(me.RearSlip, 1 + launchSlip / MathF.Max(me.Speed, 1.5f));
@@ -2406,7 +2412,7 @@ public sealed partial class RaceWorld
         // heading from the velocity, but with at least 4 m/s forward: sliding sideways at a standstill (lining up after the
         // start, a contact) would otherwise turn the car 90° for a moment
         var dir = Vector3.Normalize(fwd * MathF.Max(bot.Speed, 4f) + lat * bot.LateralSpeed);
-        dir = Rotate(dir, lat, bot.Yaw);
+        dir = Rotate(dir, lat, bot.Yaw + (bot.Mistake == MistakeKind.Spin ? 0 : bot.SlipYaw));
 
         var rotation = new Vector3(
             MathF.Atan2(dir.Z, dir.X) - MathF.PI / 2,
@@ -2414,7 +2420,7 @@ public sealed partial class RaceWorld
             Line.CamberAt(s) + kerbRoll + bot.BodyRoll);
 
         float wheel = MathF.Atan(bot.Car.Wheelbase * CurvatureAtOffset(s, bot.Offset)) * 180 / MathF.PI;
-        wheel = Math.Clamp(wheel + bot.SteerExtraDeg, -32, 32);
+        wheel = Math.Clamp(wheel + bot.SteerExtraDeg + (bot.Mistake == MistakeKind.Spin ? 0 : bot.SlipSteerDeg), -32, 32);
 
         var (gear, rpm) = GearAndRpm(bot);
         // launch: revs held up by the slipping clutch (and the spinning wheels), or dropping when it bogs down

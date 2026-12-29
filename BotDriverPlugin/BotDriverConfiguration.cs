@@ -344,6 +344,9 @@ public class BotDriverConfiguration : IValidateConfiguration<BotDriverConfigurat
     [YamlMember(Description = "The bots' bodies lean on their springs like the players' cars: outwards in corners, nose down under braking, tail down on the gas. Uses each car's own weight, springs and anti-roll bars. Only looks, lap times stay the same")]
     public bool BodyMotion { get; set; } = true;
 
+    [YamlMember(Description = "The cars' weight moves to the rear on the throttle and to the front on the brakes, and changes the grip of the tyres: traction out of slow corners, slides that have a cause (too much throttle, a light rear under braking) and a small slip angle in corners. The strength is calibrated with it")]
+    public bool WeightAndTyres { get; set; } = true;
+
     [YamlMember(Description = "Light touches between bots in close fights (no big crashes)")]
     public bool BotContacts { get; set; } = true;
 
