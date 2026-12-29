@@ -25,6 +25,11 @@ public sealed class PitLane
     /// <summary>Pit lane distance where the speed limit starts / ends (where the pit lane leaves / rejoins the track).</summary>
     public float LimiterStart { get; }
     public float LimiterEnd { get; }
+    /// <summary>
+    /// Pit lane distance where a car that leaves the pits is back on the road, next to the racing line. The recorded line often goes on
+    /// for hundreds of metres from there (some for a whole lap); that part is ordinary track.
+    /// </summary>
+    public float RejoinS { get; }
 
     public PitLane(FastLanePoint[] raw, RacingLine line, float separation = 2.5f, float limiterMargin = 30f)
     {
@@ -91,6 +96,16 @@ public sealed class PitLane
         if (first < 0) { first = Count / 3; last = 2 * Count / 3; }
         LimiterStart = MathF.Max(0, first * Spacing - limiterMargin);
         LimiterEnd = MathF.Min(Length, last * Spacing + limiterMargin);
+
+        // back on the road: the first point near the racing line after the last one beyond the edge of the road
+        int lastOff = -1;
+        for (int i = 0; i < Count; i++)
+        {
+            int k = line.IndexAt(TrackS[i]);
+            if (MathF.Abs(TrackOffset[i]) > separation && (TrackOffset[i] > line.RoomPlus[k] + 0.5f || TrackOffset[i] < -line.RoomMinus[k] - 0.5f)) lastOff = i;
+        }
+        int back = lastOff < 0 ? -1 : Array.FindIndex(TrackOffset, lastOff, o => MathF.Abs(o) <= separation);
+        RejoinS = back < 0 ? LimiterEnd : MathF.Min(back * Spacing, LimiterEnd);
     }
 
     public int IndexAt(float s) => Math.Clamp((int)(s / Spacing), 0, Count - 1);

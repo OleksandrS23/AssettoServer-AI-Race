@@ -116,6 +116,8 @@ public static class SelfTest
         WeightTest(line);
         StuckTest(line);
         PitTest(line);
+        PlayerInPitsTest(line);
+        SlowPlayerTest(line);
         CloneTest(line);
         TyreTest(line);
         RacecraftTest(line);
@@ -590,7 +592,8 @@ public static class SelfTest
         float Line(RaceBot b) => line.WrapS((float)b.Distance);
     }
 
-    private static PitLane TestLane(RacingLine line)
+    /// <param name="tail">Metres the recorded pit lane goes on along the racing line after it is back on it (in most tracks it does).</param>
+    private static PitLane TestLane(RacingLine line, float tail = 0)
     {
         var lanePts = new List<FastLanePoint>();
         for (float x = -150; x <= 750; x += 1.5f)
@@ -611,7 +614,164 @@ public static class SelfTest
                 lanePts[i] = new FastLanePoint { Position = q + new Vector3(0, 0, 9 * MathF.Max(0, (150 - back) / 200)), Normal = Vector3.UnitY };
             }
         }
+        for (float d = 1.5f; d <= tail; d += 1.5f)
+            lanePts.Add(new FastLanePoint { Position = line.PositionAt(750 + d, 0), Normal = Vector3.UnitY });
         return new PitLane(lanePts.ToArray(), line);
+    }
+
+    /// <summary>
+    /// Practice and qualifying start from the boxes: a bot on its way out has to see the players in the pit lane and on the track,
+    /// in front of it and beside it.
+    /// </summary>
+    private static void PlayerInPitsTest(RacingLine line)
+    {
+        var lane = TestLane(line, 500);
+        // the player's position over time; returns how long bot and player were inside each other, and how far the bot got
+        (float Overlap, float Went, float Closest) Out(int bots, Func<double, float, (Vector3 Pos, Vector3 Vel)> player, double seconds)
+        {
+            var world = new RaceWorld(line, new RaceWorldSettings { Seed = 7, HumanErrors = false }) { PitLane = lane };
+            for (int i = 0; i < bots; i++)
+            {
+                var bot = new RaceBot { Id = i, Name = $"O{i}", Car = new CarSpec(), Driver = DriverProfile.FromLevel(95, 60), RemainingLaps = int.MaxValue };
+                world.Bots.Add(bot);
+                world.SetPitBox(bot, new Vector3(250 - i * 30, 0, 13));
+                world.ResetCarCondition(bot, 30);
+            }
+            world.Advance(0);
+            foreach (var b in world.Bots) world.ReleaseFromPitBox(b);
+            var ext = world.GetOrAddExternal(77);
+            double start = world.Bots[0].Distance;
+            float overlap = 0, closest = float.MaxValue;
+            for (double t = 0.05; t < seconds; t += 0.05)
+            {
+                var (pos, vel) = player(t, world.Bots[0].PitS);
+                world.UpdateExternal(ext, pos, vel, true, t);
+                world.Advance(t);
+                foreach (var b in world.Bots)
+                {
+                    var pose = world.GetPose(b);
+                    var fwd = Vector3.Normalize(vel.LengthSquared() > 1 ? vel : line.Forward[line.Project(pos).Index]);
+                    var d = pose.Position - pos;
+                    float along = MathF.Abs(Vector3.Dot(d, fwd)), across = MathF.Abs(Vector3.Dot(d, Vector3.Cross(fwd, Vector3.UnitY)));
+                    if (along < 4.4f && across < 1.8f) overlap += 0.05f;
+                    if (across < 1.8f) closest = MathF.Min(closest, along - 4.6f);
+                }
+            }
+            return (overlap, (float)(world.Bots[0].Distance - start), closest);
+        }
+        (Vector3, Vector3) InLane(float s, float v, float off = 0) => (lane.PositionAt(s, off), lane.ForwardAt(s) * v);
+        (Vector3, Vector3) OnTrack(float s, float v, float off = 0) => (line.PositionAt(s, off), line.ForwardAt(s) * v);
+
+        var slow = Out(2, (t, _) => InLane(430 + 10 * (float)t, 10), 30);
+        Check($"pits: bots stay behind a player at 36 km/h in the pit lane (inside him {slow.Overlap:F1} s, closest {slow.Closest:F1} m)", slow.Overlap == 0 && slow.Went > 150);
+        var stopped = Out(1, (t, _) => t < 15 ? InLane(500, 0) : InLane(500 + 15 * (float)(t - 15), 15), 30);
+        Check($"pits: a bot waits behind a player who stops in the pit lane (inside him {stopped.Overlap:F1} s), then goes on ({stopped.Went:F0} m)", stopped.Overlap == 0 && stopped.Went > 200);
+        var boxed = Out(1, (_, _) => InLane(500, 0, 4), 20);
+        Check($"pits: a player standing in the box doesn't hold anybody up ({boxed.Went:F0} m)", boxed.Overlap == 0 && boxed.Went > 350);
+        // when a bot with nobody around gets to where the pit lane joins the racing line (700 m)
+        double joins = double.NaN;
+        Out(1, (t, s) => { if (double.IsNaN(joins) && lane.TrackSAt(s, line) > 700) joins = t; return OnTrack(1500, 0, 20); }, 40);
+        var ahead = Out(2, (t, _) => OnTrack(730 + 14 * (float)(t - joins), 14), 40);
+        Check($"pit exit: bots don't drive into a slow player on the track (inside him {ahead.Overlap:F1} s, closest {ahead.Closest:F1} m)", ahead.Overlap == 0 && ahead.Went > 400);
+        // side by side: a player on the track level with the bot where the pit lane joins the racing line, at several speeds and moments
+        float beside = 0; int n = 0;
+        foreach (float v in new[] { 20f, 30f, 45f, 60f })
+            for (float lead = -30; lead <= 30; lead += 10, n++)
+            {
+                beside += Out(1, (t, _) => OnTrack(700 + lead + v * (float)(t - joins), v), 45).Overlap;
+            }
+        Check($"pit exit: no driving into a player who comes past ({beside:F1} s inside him in {n} tries)", beside == 0);
+    }
+
+    /// <summary>
+    /// Practice and qualifying: a player on an out lap or taking it easy, much slower than the bots, on the line or beside it.
+    /// They come up on him at full speed: past him or behind him, never into him.
+    /// </summary>
+    private static void SlowPlayerTest(RacingLine line)
+    {
+        int runs = 0, hits = 0, passes = 0;
+        float worst = 0;
+        // his speed round the lap: he brakes for the corners like everybody, only slower (0.35 = an out lap, 0.8 = a beginner)
+        var limit = new float[line.Count];
+        for (int i = 0; i < limit.Length; i++) limit[i] = MathF.Min(68, MathF.Sqrt(13 / MathF.Max(1e-4f, MathF.Abs(line.Curvature[i]))));
+        for (int n = 2 * limit.Length; n > 0; n--)
+        {
+            int i = n % limit.Length, next = (i + 1) % limit.Length;
+            limit[i] = MathF.Min(limit[i], MathF.Sqrt(limit[next] * limit[next] + 2 * 9 * line.Spacing));
+        }
+        for (int n = 1; n < 2 * limit.Length; n++)
+        {
+            int i = n % limit.Length, last = (n - 1) % limit.Length;
+            limit[i] = MathF.Min(limit[i], MathF.Sqrt(limit[last] * limit[last] + 2 * 5 * line.Spacing));
+        }
+        foreach (float pace in new[] { 0.35f, 0.5f, 0.65f, 0.8f })
+            foreach (float off in new[] { -3f, -1.5f, 0f, 1.5f, 3f })
+                for (int k = 0; k < 8; k += 3, runs++)
+                {
+                    var world = new RaceWorld(line, new RaceWorldSettings { Seed = 20 + k, HumanErrors = false });
+                    for (int i = 0; i < 2; i++)
+                    {
+                        world.Bots.Add(new RaceBot { Id = i, Name = $"F{i}", Car = new CarSpec(), Driver = DriverProfile.FromLevel(94, 30 + 10 * k), RemainingLaps = int.MaxValue });
+                        world.Bots[i].Driver.Personality = Personality.Defaults()[(k + i) % 4].Personality; // all kinds of drivers
+                        world.PlaceAt(world.Bots[i], 100 - 40 * i, 0, BotPhase.Racing);
+                        world.Bots[i].Speed = 40;
+                    }
+                    world.Advance(0);
+                    var ext = world.GetOrAddExternal(77);
+                    double s = 250 + line.Length * k / 10;
+                    var inside = new double[] { -9, -9 };
+                    var from = new double[2];
+                    float Rel(int i) => line.Delta(line.WrapS((float)s), line.WrapS((float)world.Bots[i].Distance));
+                    var was = new[] { Rel(0), Rel(1) };
+                    var sent = new Queue<(double T, Vector3 Pos, Vector3 Vel)>();
+                    for (double t = 0.02; t < 60; t += 0.02)
+                    {
+                        float v = pace * limit[line.IndexAt(line.WrapS((float)s))];
+                        s += v * 0.02;
+                        int at = line.IndexAt(line.WrapS((float)s));
+                        float o = Math.Clamp(off, -line.RoomMinus[at] + 1, line.RoomPlus[at] - 1);
+                        // his packets need 40 ms
+                        sent.Enqueue((t, line.PositionAt((float)s, o), line.Forward[at] * v));
+                        if (sent.Peek().T <= t - 0.04) { var m = sent.Dequeue(); world.UpdateExternal(ext, m.Pos, m.Vel, true, m.T); }
+                        var before = world.Bots.Select(b => b.Speed).ToArray();
+                        world.Advance(t);
+                        for (int i = 0; i < 2; i++)
+                        {
+                            float ds = Rel(i);
+                            if (was[i] < 0 && ds >= 0 && ds < 20) passes++;
+                            was[i] = ds;
+                            if (MathF.Abs(ds) > 4.4f || MathF.Abs(world.Bots[i].Offset - o) > 1.8f) continue;
+                            if (t - inside[i] > 1) { hits++; worst = MathF.Max(worst, (before[i] - v) * 3.6f); }
+                            inside[i] = t;
+                        }
+                    }
+                }
+        float inner = line.RoomPlusAt(Straight + 120) < line.RoomMinusAt(Straight + 120) ? 1 : -1;
+        // coming up beside him where the road gets narrow for two (the inside of the corner): out of it behind him, not through his tail
+        float into = 0;
+        int starts = 0;
+        for (int k = 0; k < 60; k++, starts++)
+        {
+            float v = 18 + 3 * (k % 4), back = 8 + 5 * (k / 4 % 5);
+            var world = new RaceWorld(line, new RaceWorldSettings { Seed = 40 + k, HumanErrors = false });
+            var bot = new RaceBot { Id = 0, Name = "S", Car = new CarSpec(), Driver = DriverProfile.FromLevel(94, 80), RemainingLaps = int.MaxValue };
+            world.Bots.Add(bot);
+            double s = Straight - 40 + 40 * (k / 20);
+            world.PlaceAt(bot, s - back, 2.6f * inner, BotPhase.Racing);
+            bot.Speed = v + 8;
+            world.Advance(0);
+            var ext = world.GetOrAddExternal(77);
+            for (double t = 0.02; t < 10; t += 0.02)
+            {
+                s += v * 0.02;
+                world.UpdateExternal(ext, line.PositionAt((float)s, 0), line.ForwardAt((float)s) * v, true, t);
+                world.Advance(t);
+                float ds = line.Delta(line.WrapS((float)bot.Distance), line.WrapS((float)s));
+                if (MathF.Abs(ds) < 4.2f && MathF.Abs(bot.Offset) < 1.6f) into += 0.02f;
+            }
+        }
+        Check($"a road too narrow for two: the bot backs out behind the player ({into:F1} s inside him in {starts} tries)", into < 0.4f);
+        Check($"slow player: two bots come past him ({passes} passes in {runs} runs), {hits} contacts, hardest {worst:F0} km/h", hits <= 1 && passes > runs);
     }
 
     private static void PitTest(RacingLine line)
