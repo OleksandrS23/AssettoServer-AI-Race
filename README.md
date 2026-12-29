@@ -2,6 +2,10 @@
 
 **English** · [Deutsch](README.de.md)
 
+> **This is the fork that [Pitwall](https://github.com/OleksandrS23/ac-pitwall) uses.** Its changes are on the branch `pitwall`; `main` is
+> [ProfessorTee's project](https://github.com/ProfessorTee/AssettoServer-AI-Race) without them. A change here only reaches Pitwall's
+> server image when Pitwall points to the new commit: [how that works](https://github.com/OleksandrS23/ac-pitwall/blob/main/CONTRIBUTING.md).
+
 AI opponents for Assetto Corsa on an **AssettoServer**, like in single player, but online. Bots take part in practice,
 qualifying and the race and line up on the real starting grid. Their lap times show up in the leaderboard and results.
 Friends can join and pick any car. If needed, a bot makes room.

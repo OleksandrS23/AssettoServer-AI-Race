@@ -179,6 +179,8 @@ public sealed partial class BotDriverService : IHostedService, IDrivenCars
             HumanErrors = _config.HumanErrors,
             Spins = _config.HumanErrors && _config.Spins,
             GrassMoments = _config.GrassMoments,
+            BodyMotion = _config.BodyMotion,
+            WeightAndTyres = _config.WeightAndTyres,
             LineErrors = _config.LineErrors,
             BotContacts = _config.BotContacts,
             Damage = _config.BotDamage && _serverConfig.Server.MechanicalDamageRate > 0,

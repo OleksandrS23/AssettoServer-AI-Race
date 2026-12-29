@@ -112,6 +112,8 @@ public static class SelfTest
         FlagTest(line);
         HumanTest(line);
         QueueTest(line);
+        BodyTest(line);
+        WeightTest(line);
         StuckTest(line);
         PitTest(line);
         CloneTest(line);
@@ -274,6 +276,111 @@ public static class SelfTest
     }
 
     private static readonly CarSpec QueueCar = new();
+
+    /// <summary>The bodies lean the right way and within the limits, and the race is the same to the last bit with and without it.</summary>
+    private static void BodyTest(RacingLine line)
+    {
+        (double[] Distances, float Wrong, int Corners, float MaxRoll, float MaxPitch, int Dives, int WrongDives) Race(bool body, CarSpec car)
+        {
+            var world = new RaceWorld(line, new RaceWorldSettings { Seed = 21, RaceStartTime = 0, Damage = true, DamageRate = 1, BodyMotion = body });
+            for (int i = 0; i < 10; i++)
+            {
+                var d = DriverProfile.FromStrength(78 + i, 0.6f, 80);
+                d.Errors = DriverProfile.ErrorsFor(78 + i);
+                world.Bots.Add(new RaceBot { Id = i, Name = $"B{i}", Car = car, Driver = d });
+            }
+            world.PlaceOnGrid(world.Bots);
+            world.StartRace(0);
+            world.Advance(0);
+            int corners = 0, wrong = 0, dives = 0, wrongDives = 0;
+            float maxRoll = 0, maxPitch = 0;
+            for (double t = 0.05; t < 200; t += 0.05)
+            {
+                world.Advance(t);
+                foreach (var b in world.Bots)
+                {
+                    maxRoll = MathF.Max(maxRoll, MathF.Abs(b.BodyRoll));
+                    maxPitch = MathF.Max(maxPitch, MathF.Abs(b.BodyPitch));
+                    if (b.Mistake != MistakeKind.None || b.Speed < 15) continue;
+                    // in a steady corner towards +offset the outside is the other side: it goes down, so the +offset side is up
+                    float s = line.WrapS((float)b.Distance), k = line.CurvatureAt(s);
+                    if (MathF.Abs(k) > 1 / 150f && MathF.Abs(line.CurvatureAt(line.WrapS(s - 0.4f * b.Speed)) - k) < 0.1f * MathF.Abs(k))
+                    {
+                        corners++;
+                        if (b.BodyRoll * k <= 0) wrong++;
+                    }
+                    if (b.Accel < -9)
+                    {
+                        dives++;
+                        if (b.BodyPitch >= 0) wrongDives++;
+                    }
+                }
+            }
+            return (world.Bots.Select(b => b.Distance).ToArray(), wrong / MathF.Max(1, corners), corners, maxRoll, maxPitch, dives, wrongDives);
+        }
+
+        const float deg = 180 / MathF.PI;
+        var gt3 = new CarSpec();
+        var road = new CarSpec { Springs = BodySprings.From(1400, 2.6f, 0.55f, 1.5f, 1.5f, 0.52f, 28_000, 30_000, 15_000, 8_000) };
+        var on = Race(true, gt3);
+        var off = Race(false, gt3);
+        var soft = Race(true, road);
+        Check($"body: leans out of the corner (wrong way {on.Wrong:P1} of {on.Corners})", on.Corners > 100 && on.Wrong < 0.03f);
+        Check($"body: nose down under braking (nose up {on.WrongDives} of {on.Dives})", on.Dives > 100 && on.WrongDives < on.Dives * 0.1f);
+        Check($"body: GT3 up to {on.MaxRoll * deg:F1}° roll, {on.MaxPitch * deg:F1}° pitch; road car {soft.MaxRoll * deg:F1}° and {soft.MaxPitch * deg:F1}°",
+            on.MaxRoll * deg is > 0.4f and < 2.5f && soft.MaxRoll > 1.8f * on.MaxRoll && soft.MaxRoll <= RaceWorld.MaxBodyRoll && soft.MaxPitch <= RaceWorld.MaxBodyPitch);
+        Check("body: switched off, flat", off.MaxRoll == 0 && off.MaxPitch == 0);
+        Check("body: the race is exactly the same with and without it", on.Distances.SequenceEqual(off.Distances));
+        // data a mod can come with: nothing there, or nonsense
+        foreach (var odd in new[] { BodySprings.From(1200, 2.6f, 0.5f, 1.6f, 1.6f, 0.45f, 0, 0, 0, 0), BodySprings.From(0, 0, 0, 0, 0, float.NaN, float.NaN, 1e9f, -5, float.PositiveInfinity) })
+            Check($"body: odd car data gives usable springs ({odd.RollPerAccel * 9.81f * deg:F2}° per g)", odd.RollPerAccel is > 0 and < 0.02f && odd.PitchPerAccel is > 0 and < 0.02f
+                && odd.RollRate is >= 6 and <= 20 && odd.PitchRate is >= 6 and <= 20);
+    }
+
+    /// <summary>The weight goes the right way, slides come where the tyres run out, and nothing is left of it when it is switched off.</summary>
+    private static void WeightTest(RacingLine line)
+    {
+        const float deg = 180 / MathF.PI;
+        (float Yaw, int InCorner, int NoseIn, int Braking, int Forward, int Slides, int Power, int Laps, bool Finite) Race(bool weight, CarSpec car)
+        {
+            var world = new RaceWorld(line, new RaceWorldSettings { Seed = 33, RaceStartTime = -100, WeightAndTyres = weight });
+            for (int i = 0; i < 10; i++)
+            {
+                var d = DriverProfile.FromStrength(77 + i, 0.5f, 80);
+                d.Errors = DriverProfile.ErrorsFor(77);
+                world.Bots.Add(new RaceBot { Id = i, Name = $"W{i}", Car = car, Driver = d });
+            }
+            world.PlaceOnGrid(world.Bots);
+            world.StartRace(0);
+            world.Advance(0);
+            float yaw = 0;
+            int corner = 0, noseIn = 0, braking = 0, forward = 0;
+            bool finite = true;
+            for (double t = 0.05; t < 300; t += 0.05)
+            {
+                world.Advance(t);
+                foreach (var b in world.Bots)
+                {
+                    finite &= float.IsFinite(b.SlipYaw + b.RearUse + b.FrontUse + b.WeightShift + b.Speed) && float.IsFinite(world.GetPose(b).Rotation.X);
+                    yaw = MathF.Max(yaw, MathF.Abs(b.SlipYaw));
+                    float k = line.CurvatureAt(line.WrapS((float)b.Distance));
+                    if (b.Speed * b.Speed * MathF.Abs(k) > 10 && MathF.Abs(k) < 1 / 60f) { corner++; if (b.SlipYaw * k > 0) noseIn++; }
+                    if (b.Accel < -9) { braking++; if (b.WeightShift < 0) forward++; }
+                }
+            }
+            return (yaw, corner, noseIn, braking, forward, world.Bots.Sum(b => b.SlideCount), world.Bots.Sum(b => b.PowerSlides), world.Bots.Sum(b => b.LapsCompleted), finite);
+        }
+
+        var gt3 = Race(true, new CarSpec());
+        var strong = Race(true, new CarSpec { Model = "strong", Acceleration = 11, LateralGrip = 1.25f, BrakeGrip = 1.2f, Downforce = 0.0003f, CgHeight = 0.52f });
+        var off = Race(false, new CarSpec());
+        Check($"weight: goes to the front on the brakes ({gt3.Forward} of {gt3.Braking})", gt3.Braking > 100 && gt3.Forward > 0.95f * gt3.Braking);
+        Check($"tyres: fast corners with the nose a little inwards ({gt3.NoseIn} of {gt3.InCorner}), at most {gt3.Yaw * deg:F1}°",
+            gt3.InCorner > 100 && gt3.NoseIn > 0.9f * gt3.InCorner && gt3.Yaw * deg is > 0.7f and < 5.5f);
+        Check($"tyres: a strong car with little grip slides more on the throttle ({strong.Power}) than a GT3 ({gt3.Power})", strong.Power > gt3.Power && strong.Power > 3);
+        Check($"weight: everybody keeps racing ({gt3.Laps} and {strong.Laps} laps, {off.Laps} without)", gt3.Finite && strong.Finite && gt3.Laps >= 0.93f * off.Laps && strong.Laps > 40);
+        Check("weight: switched off, nothing left of it", off.Yaw == 0 && off.Power == 0 && off.Forward == 0);
+    }
 
     private static void HumanTest(RacingLine line)
     {

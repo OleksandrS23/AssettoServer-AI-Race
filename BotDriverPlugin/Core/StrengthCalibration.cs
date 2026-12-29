@@ -12,7 +12,12 @@ public sealed class StrengthCalibration
     private readonly float[] _lapTimes;
 
     /// <summary>Flying lap at 100 % (seconds).</summary>
-    public float BestLap => _lapTimes[^1];
+    public float BestLap => _reference > 0 ? _reference : _lapTimes[^1];
+    /// <summary>
+    /// With <see cref="RaceWorldSettings.WeightAndTyres"/> the same driver is a little slower out of the corners. 100 % stays the lap without
+    /// it, so a strength means the same lap time as before and with the switch on or off. 0 = the last of the table.
+    /// </summary>
+    private float _reference;
     public IReadOnlyList<float> LapTimes => _lapTimes;
 
     /// <summary>Seconds per lap lost to human errors at error level 0.5 and 1 (see <see cref="DriverProfile.Errors"/>).</summary>
@@ -45,6 +50,16 @@ public sealed class StrengthCalibration
             for (int k = 0; k < errorLaps; k++) jobs.Add((errorPace, 0.5f, 100 + k * 7));
             for (int k = 0; k < errorLaps; k++) jobs.Add((errorPace, 1f, 100 + k * 7));
         }
+        int referenceJob = -1;
+        if (template.WeightAndTyres)
+        {
+            referenceJob = jobs.Count;
+            jobs.Add((1f, 0, 1));
+        }
+        // a slow driver's laps differ by a second or two (his lines are never the same): the average of a few says what he really does
+        int again = jobs.Count, extra = Math.Clamp(errorLaps, 1, 4) - 1, slow = Paces.Count(p => p < 0.85f);
+        for (int k = 0; k < extra; k++)
+            for (int i = 0; i < slow; i++) jobs.Add((Paces[i], 0, 11 + k));
         var results = new float[jobs.Count];
         float fuel = 0, vkm = 0;
         Parallel.For(0, jobs.Count, new ParallelOptions
@@ -54,7 +69,7 @@ public sealed class StrengthCalibration
         }, i =>
         {
             var j = jobs[i];
-            results[i] = FlyingLap(line, car, j.Pace, template, out var f, out var v, j.Errors, j.Seed, step: step);
+            results[i] = FlyingLap(line, car, j.Pace, template, out var f, out var v, j.Errors, j.Seed, step: step, weight: i != referenceJob);
             if (i == Paces.Length - 2)
             {
                 // consumption and wear of a typical race pace
@@ -66,10 +81,15 @@ public sealed class StrengthCalibration
         car.CalibratedTyreVkmPerLap = vkm;
 
         var times = results.Take(Paces.Length).ToArray();
+        for (int i = 0; i < slow; i++)
+        {
+            for (int k = 0; k < extra; k++) times[i] += results[again + k * slow + i];
+            times[i] /= 1 + extra;
+        }
         // make sure the table is strictly decreasing (guards against noise)
         for (int i = times.Length - 2; i >= 0; i--)
             times[i] = MathF.Max(times[i], times[i + 1] + 0.01f);
-        var cal = new StrengthCalibration(times);
+        var cal = new StrengthCalibration(times) { _reference = referenceJob >= 0 ? results[referenceJob] : 0 };
         if (template.HumanErrors)
         {
             int o = Paces.Length;
@@ -90,12 +110,13 @@ public sealed class StrengthCalibration
         public float ErrorLossFull { get; set; }
         public float FuelPerLap { get; set; }
         public float TyreVkmPerLap { get; set; }
+        public float ReferenceLap { get; set; }
     }
 
     public Saved Save(CarSpec car) => new()
     {
         LapTimes = _lapTimes.ToArray(), ErrorLossHalf = ErrorLossHalf, ErrorLossFull = ErrorLossFull,
-        FuelPerLap = car.CalibratedFuelPerLap, TyreVkmPerLap = car.CalibratedTyreVkmPerLap
+        FuelPerLap = car.CalibratedFuelPerLap, TyreVkmPerLap = car.CalibratedTyreVkmPerLap, ReferenceLap = _reference
     };
 
     public static StrengthCalibration? Load(Saved saved, CarSpec car)
@@ -103,7 +124,7 @@ public sealed class StrengthCalibration
         if (saved.LapTimes.Length != Paces.Length) return null;
         car.CalibratedFuelPerLap = saved.FuelPerLap;
         car.CalibratedTyreVkmPerLap = saved.TyreVkmPerLap;
-        return new StrengthCalibration(saved.LapTimes) { ErrorLossHalf = saved.ErrorLossHalf, ErrorLossFull = saved.ErrorLossFull };
+        return new StrengthCalibration(saved.LapTimes) { ErrorLossHalf = saved.ErrorLossHalf, ErrorLossFull = saved.ErrorLossFull, _reference = saved.ReferenceLap };
     }
 
     /// <summary>Target lap time for a strength in percent.</summary>
@@ -161,7 +182,7 @@ public sealed class StrengthCalibration
         => FlyingLap(line, car, pace, template, out _, out _);
 
     public static float FlyingLap(RacingLine line, CarSpec car, float pace, RaceWorldSettings template, out float fuelPerLap, out float tyreVkmPerLap,
-        float errors = 0, int seed = 1, float fuelLitres = 33.6f, float step = RaceWorld.DefaultStep)
+        float errors = 0, int seed = 1, float fuelLitres = 33.6f, float step = RaceWorld.DefaultStep, bool weight = true)
     {
         var settings = new RaceWorldSettings
         {
@@ -177,6 +198,8 @@ public sealed class StrengthCalibration
             GrassMoments = template.GrassMoments,
             LineErrors = template.LineErrors,
             GrassAllowance = template.GrassAllowance,
+            BodyMotion = false, // only looks
+            WeightAndTyres = weight && template.WeightAndTyres,
             BotContacts = false,
             Damage = false,
             FuelRate = 1,

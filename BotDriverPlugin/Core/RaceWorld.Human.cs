@@ -115,6 +115,7 @@ public sealed partial class RaceWorld
         me.MistakeSide = side;
         me.MistakeSeverity = severity;
         me.MistakeCount++;
+        if (kind == MistakeKind.Slide) me.SlideCount++;
         me.CornerSeen = false;
         me.LockStart = double.NaN;
         if (me.OvertakeTargetId >= 0) Diag("end:mistake");
@@ -163,6 +164,7 @@ public sealed partial class RaceWorld
             // braked too late: the plan assumes more braking than the car has. A car with much of its braking at the rear (and without
             // ABS) gets light at the back instead of locking the fronts: the rear steps out on the way into the corner
             float pRear = Math.Clamp((0.66f - me.Car.BrakeFront) * 4, 0, 0.5f) + (me.Car.HasAbs ? 0 : 0.1f);
+            if (Settings.WeightAndTyres) pRear = LooseUnderBraking(me, Settings.GripFactor * me.CarGrip);
             float side = NextCornerSign(Line.WrapS((float)me.Distance), 150);
             if (side != 0 && _rng.NextSingle() < pRear)
             {
@@ -204,16 +206,23 @@ public sealed partial class RaceWorld
         double r = _rng.NextDouble();
         float pSlide = (0.08f * e + (Settings.HumanErrors ? (1 - me.Driver.Consistency) * 0.02f : 0)) * me.Car.ExitSlide;
         float pGrass = Settings.GrassMoments ? 0.05f * e + (1 - me.Driver.Consistency) * 0.04f : 0;
+        if (Settings.WeightAndTyres)
+        {
+            // clumsy with the throttle more often than the car slides: that is up to its weight, its tyres and the corner (in the wet
+            // it slides nearly every time, and everybody is gentler with it)
+            pSlide = ThrottleErrors * (Settings.RainCaution ? 1 - 0.6f * WetFactor() : 1) * (0.08f * e + (Settings.HumanErrors ? (1 - me.Driver.Consistency) * 0.02f : 0));
+            if (r < pSlide)
+            {
+                StampsOnThrottle(me, Settings.GripFactor * me.CarGrip, turn, e);
+                return;
+            }
+        }
         if (r < pSlide)
         {
             float sev = 0.25f + 0.75f * _rng.NextSingle();
             if (Settings.Spins && sev > 0.6f && _rng.NextSingle() < 0.12f * e * sev * 2)
             {
-                StartMistake(me, MistakeKind.Spin, turn, sev, 60f);
-                RaiseYellow(me.Id, true, Line.WrapS((float)me.Distance), "spin");
-                me.SpinPhase = 0;
-                me.SpinAngle = turn * MathF.PI * (0.9f + 0.8f * _rng.NextSingle());
-                me.SpinCount++;
+                StartSpin(me, turn, sev);
                 return;
             }
             StartMistake(me, MistakeKind.Slide, turn, sev, 1.2f + 0.9f * sev);

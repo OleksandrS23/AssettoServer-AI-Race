@@ -65,7 +65,8 @@ public sealed class FieldStrength
     private static string CalibrationBaseKey(string trackKey, RacingLine line, CarSpec spec, RaceWorldSettings s, string variant)
         => Hash(string.Join("|", trackKey, line.Length.ToString("F1", CultureInfo.InvariantCulture),
             spec.Model, variant, spec.TopSpeed, spec.DragCoefficient, spec.LateralGrip, spec.BrakeGrip, spec.ReferenceMass, spec.FuelCapacity,
-            s.HumanErrors, s.LineErrors, s.Spins, s.GrassMoments, s.UseTrackHints, s.EdgeMargin, s.TyreWearScale, RaceWorld.DefaultStep));
+            s.HumanErrors, s.LineErrors, s.Spins, s.GrassMoments, s.UseTrackHints, s.EdgeMargin, s.TyreWearScale, RaceWorld.DefaultStep,
+            s.WeightAndTyres ? $"weight1|{spec.CgHeight}|{spec.FrontWeight}|{spec.DriveFront}" : ""));
 
     // still cache/raceai/ (the folder of the Race AI plugin this was before): existing calibrations stay valid
     private static string CalibrationDir(string trackKey) => Path.Join("cache", "raceai", trackKey);
@@ -290,6 +291,7 @@ public sealed class FieldStrength
         HumanErrors = s.HumanErrors,
         Spins = s.Spins,
         GrassMoments = s.GrassMoments,
+        WeightAndTyres = s.WeightAndTyres,
         LineErrors = s.LineErrors,
         GrassAllowance = s.GrassAllowance,
         TyreWearScale = s.TyreWearScale
@@ -392,6 +394,9 @@ public sealed class FieldStrength
                     break;
                 case "spins": s.Spins = on; _config.Spins = on; _configWriter.Set("Spins", on); break;
                 case "grass": s.GrassMoments = on; _config.GrassMoments = on; _configWriter.Set("GrassMoments", on); break;
+                // the calibration keeps the strength's lap time either way; what is left of a difference goes with the next start
+                case "weight": s.WeightAndTyres = on; _config.WeightAndTyres = on; _configWriter.Set("WeightAndTyres", on); break;
+                case "body": s.BodyMotion = on; _config.BodyMotion = on; _configWriter.Set("BodyMotion", on); break;
                 case "lines": s.LineErrors = on; _config.LineErrors = on; _configWriter.Set("LineErrors", on); break;
                 case "contacts": s.BotContacts = on; _config.BotContacts = on; _configWriter.Set("BotContacts", on); break;
                 case "damage": s.Damage = on && s.DamageRate > 0; break;
@@ -458,6 +463,8 @@ public sealed class FieldStrength
             ["errors"] = s?.HumanErrors ?? false,
             ["spins"] = s?.Spins ?? false,
             ["grass"] = s?.GrassMoments ?? false,
+            ["weight"] = s?.WeightAndTyres ?? false,
+            ["body"] = s?.BodyMotion ?? false,
             ["takeover"] = _config.TakeOverDisconnectedPlayers,
             ["lines"] = s?.LineErrors ?? false,
             ["contacts"] = s?.BotContacts ?? false,

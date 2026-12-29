@@ -52,6 +52,13 @@ public sealed class CarSpec
     public float Width { get; set; } = 2.0f;
     public float Wheelbase { get; set; } = 2.7f;
     public float TyreDiameter { get; set; } = 0.68f;
+    /// <summary>How the body leans on its springs (suspensions.ini), for the other players' eyes only.</summary>
+    /// <summary>Height of the centre of gravity (m) and share of the weight on the front axle (suspensions.ini).</summary>
+    public float CgHeight { get; set; } = 0.45f;
+    public float FrontWeight { get; set; } = 0.48f;
+    /// <summary>Share of the drive on the front axle (drivetrain.ini [TRACTION] TYPE): 0 rear drive, 1 front drive, between with four.</summary>
+    public float DriveFront { get; set; }
+    public BodySprings Springs { get; set; } = BodySprings.From(1325, 2.7f, 0.48f, 1.65f, 1.65f, 0.45f, 140_000, 150_000, 40_000, 15_000);
     public int IdleRpm { get; set; } = 2500;
     public int MaxRpm { get; set; } = 8500;
     /// <summary>Rpm at which the car shifts up (from ai.ini), 0 = shortly before <see cref="MaxRpm"/>.</summary>
