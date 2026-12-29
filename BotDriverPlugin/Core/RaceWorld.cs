@@ -2140,6 +2140,7 @@ public sealed partial class RaceWorld
         float launchSlip = LaunchSlipSpeed(me);
         if (launchSlip > 0) me.RearSlip = MathF.Max(me.RearSlip, 1 + launchSlip / MathF.Max(me.Speed, 1.5f));
 
+        float latBefore = me.LateralSpeed;
         // lateral movement: smooth, limited lateral speed and acceleration (not while running wide, the car can't turn tighter)
         if (!me.Overspeed)
         {
@@ -2169,6 +2170,7 @@ public sealed partial class RaceWorld
             }
             me.LateralSpeed += Math.Clamp(desiredLat - me.LateralSpeed, -latAcc * dt, latAcc * dt);
         }
+        EaseToEdge(me, latBefore, dt);
         me.Offset += me.LateralSpeed * dt;
 
         // keep on the road (or on the grass next to it after a mistake)

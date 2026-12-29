@@ -401,6 +401,7 @@ public sealed partial class RaceWorld
     {
         float t = (float)(_now - me.MistakeStart);
         float outer = -me.MistakeSide;
+        float latBefore = me.LateralSpeed;
         me.FrontLock = false;
         me.RearSlip = 1f;
         switch (me.SpinPhase)
@@ -463,6 +464,7 @@ public sealed partial class RaceWorld
             }
         }
 
+        EaseToEdge(me, latBefore, dt);
         me.Offset += me.LateralSpeed * dt;
         ClampOffsetWithAllowance(me);
         GrassDrag(me, dt);
@@ -488,6 +490,44 @@ public sealed partial class RaceWorld
 
     /// <summary>Clamp that survives a road narrower than the car: then the middle of what is left.</summary>
     private static float ClampRoom(float v, float lo, float hi) => lo <= hi ? Math.Clamp(v, lo, hi) : (lo + hi) / 2;
+
+    private const float EdgeBrake = 4f, RollOut = 2.5f;
+
+    /// <summary>
+    /// Towards the edge a car loses its sideways speed over some distance, it doesn't stop dead as if there were a wall. In a mistake it
+    /// rolls out further onto the grass, where there is ground to roll on (without surface data nobody knows what stands there).
+    /// Called before the sideways step; <see cref="ClampOffsetWithAllowance"/> stays the last word.
+    /// </summary>
+    private void EaseToEdge(RaceBot me, float latBefore, float dt)
+    {
+        float lat = me.LateralSpeed;
+        if (MathF.Abs(lat) < 0.3f || me.Clone != null) return;
+        float side = MathF.Sign(lat), half = me.Car.Width / 2;
+        float s = Line.WrapS((float)me.Distance), ahead = Line.WrapS(s + me.Speed * 0.1f);
+        float Edge(float at) => (side > 0 ? Line.RoomPlusAt(at) : Line.RoomMinusAt(at)) - half;
+        float edge = Edge(s), at = me.Offset * side;
+
+        if (me.Mistake != MistakeKind.None && Settings.GrassMoments && OffTrack != null)
+        {
+            float need = at + lat * lat / (2 * EdgeBrake) - edge;
+            float most = Settings.GrassAllowance + RollOut;
+            if (need > me.EdgeAllowance && me.EdgeAllowance < most)
+            {
+                float to = MathF.Min(need, most);
+                var p = Line.PositionAt(s, side * (edge + to + half + 0.5f));
+                if (OffTrack.SurfaceAt(p.X, p.Z, p.Y) != null) me.EdgeAllowance = to;
+            }
+        }
+
+        float allow = MathF.Max(Settings.GrassMoments ? me.EdgeAllowance : 0, KerbAllowance(me));
+        if (me.OvertakeTargetId >= 0) allow = MathF.Max(allow, GrassPassRoom(me) + EdgeMarginFor(me));
+        float left = MathF.Max(0, edge + allow - at);
+        // the edge itself comes nearer or moves away along the road
+        float fastest = MathF.Max(0, (Edge(ahead) - edge) / 0.1f + MathF.Min(MathF.Sqrt(2 * EdgeBrake * left), left / 0.15f));
+        float over = MathF.Abs(lat) - fastest;
+        // counted from before this step's steering, which may still be pushing outwards
+        if (over > 0) me.LateralSpeed = side * MathF.Max(fastest, MathF.Min(MathF.Abs(lat), MathF.Max(0, latBefore * side) - 15f * dt));
+    }
 
     private void ClampOffsetWithAllowance(RaceBot me)
     {

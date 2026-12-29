@@ -118,6 +118,7 @@ public static class SelfTest
         PitTest(line);
         PlayerInPitsTest(line);
         SlowPlayerTest(line);
+        EdgeTest(line);
         CloneTest(line);
         TyreTest(line);
         RacecraftTest(line);
@@ -681,6 +682,44 @@ public static class SelfTest
                 beside += Out(1, (t, _) => OnTrack(700 + lead + v * (float)(t - joins), v), 45).Overlap;
             }
         Check($"pit exit: no driving into a player who comes past ({beside:F1} s inside him in {n} tries)", beside == 0);
+    }
+
+    /// <summary>Carried towards the edge of the road, a car loses its sideways speed over some distance: it doesn't stop dead like against a wall.</summary>
+    private static void EdgeTest(RacingLine line)
+    {
+        float worst = 0, most = float.MinValue;
+        int tries = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            float s = line.Length * i / 40, side = i % 2 == 0 ? 1 : -1;
+            var world = new RaceWorld(line, new RaceWorldSettings { Seed = 60 + i });
+            var bot = new RaceBot { Id = 0, Name = "E", Car = new CarSpec(), Driver = DriverProfile.FromLevel(95, 60), RemainingLaps = int.MaxValue };
+            world.Bots.Add(bot);
+            float half = bot.Car.Width / 2, room = side > 0 ? line.RoomPlusAt(s) : line.RoomMinusAt(s);
+            if (room < half + 1.5f) continue;
+            tries++;
+            world.PlaceAt(bot, s, side * (room - half - 1.2f), BotPhase.Racing);
+            bot.Speed = 25;
+            world.Advance(0);
+            // runs wide on the way out of a corner, over the edge
+            bot.LateralSpeed = side * 2.5f;
+            bot.Mistake = MistakeKind.Grass;
+            bot.MistakeSide = side;
+            bot.MistakeDuration = 3;
+            bot.MistakeEnd = 3;
+            bot.MistakeTargetOffset = side * (room - half + 3);
+            bot.EdgeAllowance = world.Settings.GrassAllowance;
+            float was = 2.5f;
+            for (double t = 0.01; t < 2.5; t += 0.01)
+            {
+                world.Advance(t);
+                float now = bot.LateralSpeed * side, at = line.WrapS((float)bot.Distance);
+                worst = MathF.Max(worst, was - MathF.Max(now, 0));
+                was = MathF.Max(now, 0);
+                most = MathF.Max(most, side * bot.Offset + half - (side > 0 ? line.RoomPlusAt(at) : line.RoomMinusAt(at)));
+            }
+        }
+        Check($"no invisible wall at the edge: {tries} cars running wide, at most {worst:F2} m/s of sideways speed lost in 10 ms, {most:F2} m beyond the edge", tries >= 20 && worst < 0.5f && most < 1.5f);
     }
 
     /// <summary>
