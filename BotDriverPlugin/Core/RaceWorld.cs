@@ -1080,21 +1080,22 @@ public sealed partial class RaceWorld
     public bool ExternalInPitLane(int id)
     {
         foreach (var e in Externals)
-            if (e.Id == id) return e.Valid && IsInPitLane(e);
+            if (e.Id == id) return IsInPitLane(e);
         return false;
     }
 
+    private const float PitLaneTopSpeed = 110 / 3.6f;
+
+    /// <summary>
+    /// Where the pit lane runs right beside the road (Imola: some hundred metres of the exit), everybody who drives past is near it. Nobody
+    /// is this fast with the limiter on, and past the point where it is back on the road a car is on the track.
+    /// </summary>
     private bool IsInPitLane(ExternalCar e)
     {
-        var lane = PitLane;
-        if (lane == null) return false;
-        // the pit lane leaves the track between these racing line positions
-        float from = lane.TrackSAt(lane.LimiterStart, Line), to = lane.TrackSAt(lane.LimiterEnd, Line);
-        float d = Line.Delta(from, e.S);
-        float len = Line.Delta(from, to);
-        if (d < 0 || d > len) return false;
-        int i = lane.IndexAt(lane.LimiterStart + d);
-        return MathF.Abs(e.Offset - lane.TrackOffset[i]) < 3;
+        if (PitLane is not { } lane || float.IsNaN(e.PitS) || MathF.Abs(e.PitSpeed) > PitLaneTopSpeed) return false;
+        if (e.PitS < lane.LimiterStart || e.PitS > MathF.Min(lane.LimiterEnd, lane.RejoinS)) return false;
+        // off the road also beside it, in front of the boxes
+        return MathF.Abs(e.PitOffset) < (e.Valid ? 3 : 10);
     }
 
     /// <summary>

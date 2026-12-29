@@ -117,6 +117,7 @@ public static class SelfTest
         StuckTest(line);
         PitTest(line);
         PlayerInPitsTest(line);
+        PassingThePitsTest(line);
         SlowPlayerTest(line);
         EdgeTest(line);
         CloneTest(line);
@@ -811,6 +812,30 @@ public static class SelfTest
         }
         Check($"a road too narrow for two: the bot backs out behind the player ({into:F1} s inside him in {starts} tries)", into < 0.4f);
         Check($"slow player: two bots come past him ({passes} passes in {runs} runs), {hits} contacts, hardest {worst:F0} km/h", hits <= 1 && passes > runs);
+    }
+
+    /// <summary>Who drives past close to the pit lane isn't in the pits (his lap would count as one through the pits), who drives in it is.</summary>
+    private static void PassingThePitsTest(RacingLine line)
+    {
+        var lane = TestLane(line, 500);
+        var world = new RaceWorld(line, new RaceWorldSettings { Seed = 6 }) { PitLane = lane };
+        var ext = world.GetOrAddExternal(88);
+        int wrong = 0, seen = 0, back = 0;
+        double t = 0;
+        for (float x = lane.LimiterStart + 1; x < lane.LimiterEnd; x += 2)
+        {
+            float s = lane.TrackSAt(x, line), off = lane.TrackOffset[lane.IndexAt(x)];
+            var fwd = line.ForwardAt(s);
+            // past it at racing speed, as close as the road lets him
+            world.UpdateExternal(ext, line.PositionAt(s, Math.Clamp(off, -line.RoomMinusAt(s) + 1, line.RoomPlusAt(s) - 1)), fwd * 70, true, t += 1);
+            if (world.ExternalInPitLane(88)) wrong++;
+            // in the lane, with the limiter on
+            world.UpdateExternal(ext, lane.Position[lane.IndexAt(x)], lane.Forward[lane.IndexAt(x)] * 20, true, t += 1);
+            if (x > lane.RejoinS + 1) { if (world.ExternalInPitLane(88)) back++; }
+            else if (world.ExternalInPitLane(88)) seen++;
+            else wrong++;
+        }
+        Check($"past the pit lane: nobody on the road counts as in the pits ({wrong} wrong, {back} after the exit), {seen} times in the lane", wrong == 0 && back <= 1 && seen > 100);
     }
 
     private static void PitTest(RacingLine line)
