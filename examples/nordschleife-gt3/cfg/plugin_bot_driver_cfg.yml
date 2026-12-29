@@ -63,6 +63,8 @@ Spins: true
 LineErrors: true
 # Two wheels on the grass now and then
 GrassMoments: true
+# The bodies lean on their springs in corners, under braking and on the gas (only looks, lap times stay the same)
+BodyMotion: true
 # Light touches in close fights
 BotContacts: true
 # Damage from contacts (uses DAMAGE_MULTIPLIER), repaired in the pits; 1.0 = 100 %

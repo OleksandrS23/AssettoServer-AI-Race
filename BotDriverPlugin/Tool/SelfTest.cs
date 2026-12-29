@@ -112,6 +112,7 @@ public static class SelfTest
         FlagTest(line);
         HumanTest(line);
         QueueTest(line);
+        BodyTest(line);
         StuckTest(line);
         PitTest(line);
         CloneTest(line);
@@ -274,6 +275,66 @@ public static class SelfTest
     }
 
     private static readonly CarSpec QueueCar = new();
+
+    /// <summary>The bodies lean the right way and within the limits, and the race is the same to the last bit with and without it.</summary>
+    private static void BodyTest(RacingLine line)
+    {
+        (double[] Distances, float Wrong, int Corners, float MaxRoll, float MaxPitch, int Dives, int WrongDives) Race(bool body, CarSpec car)
+        {
+            var world = new RaceWorld(line, new RaceWorldSettings { Seed = 21, RaceStartTime = 0, Damage = true, DamageRate = 1, BodyMotion = body });
+            for (int i = 0; i < 10; i++)
+            {
+                var d = DriverProfile.FromStrength(78 + i, 0.6f, 80);
+                d.Errors = DriverProfile.ErrorsFor(78 + i);
+                world.Bots.Add(new RaceBot { Id = i, Name = $"B{i}", Car = car, Driver = d });
+            }
+            world.PlaceOnGrid(world.Bots);
+            world.StartRace(0);
+            world.Advance(0);
+            int corners = 0, wrong = 0, dives = 0, wrongDives = 0;
+            float maxRoll = 0, maxPitch = 0;
+            for (double t = 0.05; t < 200; t += 0.05)
+            {
+                world.Advance(t);
+                foreach (var b in world.Bots)
+                {
+                    maxRoll = MathF.Max(maxRoll, MathF.Abs(b.BodyRoll));
+                    maxPitch = MathF.Max(maxPitch, MathF.Abs(b.BodyPitch));
+                    if (b.Mistake != MistakeKind.None || b.Speed < 15) continue;
+                    // in a steady corner towards +offset the outside is the other side: it goes down, so the +offset side is up
+                    float s = line.WrapS((float)b.Distance), k = line.CurvatureAt(s);
+                    if (MathF.Abs(k) > 1 / 150f && MathF.Abs(line.CurvatureAt(line.WrapS(s - 0.4f * b.Speed)) - k) < 0.1f * MathF.Abs(k))
+                    {
+                        corners++;
+                        if (b.BodyRoll * k <= 0) wrong++;
+                    }
+                    if (b.Accel < -9)
+                    {
+                        dives++;
+                        if (b.BodyPitch >= 0) wrongDives++;
+                    }
+                }
+            }
+            return (world.Bots.Select(b => b.Distance).ToArray(), wrong / MathF.Max(1, corners), corners, maxRoll, maxPitch, dives, wrongDives);
+        }
+
+        const float deg = 180 / MathF.PI;
+        var gt3 = new CarSpec();
+        var road = new CarSpec { Springs = BodySprings.From(1400, 2.6f, 0.55f, 1.5f, 1.5f, 0.52f, 28_000, 30_000, 15_000, 8_000) };
+        var on = Race(true, gt3);
+        var off = Race(false, gt3);
+        var soft = Race(true, road);
+        Check($"body: leans out of the corner (wrong way {on.Wrong:P1} of {on.Corners})", on.Corners > 100 && on.Wrong < 0.03f);
+        Check($"body: nose down under braking (nose up {on.WrongDives} of {on.Dives})", on.Dives > 100 && on.WrongDives < on.Dives * 0.1f);
+        Check($"body: GT3 up to {on.MaxRoll * deg:F1}° roll, {on.MaxPitch * deg:F1}° pitch; road car {soft.MaxRoll * deg:F1}° and {soft.MaxPitch * deg:F1}°",
+            on.MaxRoll * deg is > 0.4f and < 2.5f && soft.MaxRoll > 1.8f * on.MaxRoll && soft.MaxRoll <= RaceWorld.MaxBodyRoll && soft.MaxPitch <= RaceWorld.MaxBodyPitch);
+        Check("body: switched off, flat", off.MaxRoll == 0 && off.MaxPitch == 0);
+        Check("body: the race is exactly the same with and without it", on.Distances.SequenceEqual(off.Distances));
+        // data a mod can come with: nothing there, or nonsense
+        foreach (var odd in new[] { BodySprings.From(1200, 2.6f, 0.5f, 1.6f, 1.6f, 0.45f, 0, 0, 0, 0), BodySprings.From(0, 0, 0, 0, 0, float.NaN, float.NaN, 1e9f, -5, float.PositiveInfinity) })
+            Check($"body: odd car data gives usable springs ({odd.RollPerAccel * 9.81f * deg:F2}° per g)", odd.RollPerAccel is > 0 and < 0.02f && odd.PitchPerAccel is > 0 and < 0.02f
+                && odd.RollRate is >= 6 and <= 20 && odd.PitchRate is >= 6 and <= 20);
+    }
 
     private static void HumanTest(RacingLine line)
     {

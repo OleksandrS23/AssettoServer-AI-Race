@@ -500,8 +500,8 @@ public sealed partial class RaceWorld
         var vel = fwd * bot.Speed;
         var rotation = new Vector3(
             MathF.Atan2(fwd.Z, fwd.X) - MathF.PI / 2,
-            (MathF.Atan2(new Vector2(fwd.Z, fwd.X).Length(), fwd.Y) - MathF.PI / 2) * -1f,
-            0);
+            (MathF.Atan2(new Vector2(fwd.Z, fwd.X).Length(), fwd.Y) - MathF.PI / 2) * -1f + bot.BodyPitch,
+            bot.BodyRoll);
         float k = lane.Curvature[lane.IndexAt(bot.PitS)];
         float wheel = MathF.Atan(bot.Car.Wheelbase * k) * 180 / MathF.PI;
         var (gear, rpm) = GearAndRpm(bot);

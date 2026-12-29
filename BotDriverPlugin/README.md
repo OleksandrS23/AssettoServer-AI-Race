@@ -34,6 +34,9 @@ Webseiten: [`WebPortalPlugin`](../WebPortalPlugin/README.md). Rotation, Klassen,
   mal früher, mal später und rollen dann in die Kurve, warten nach dem Scheitelpunkt einen Moment mit dem Vollgas oder gehen in
   der Kurve kurz vom Gas. Statt überall gleichmäßig langsamer zu sein, verlieren sie ihre Zeit so wie Menschen: ungleichmäßig.
 - **Gras** (`GrassMoments`): Ab und zu kommt ein Bot mit zwei Rädern aufs Gras und verliert dabei etwas Tempo.
+- **Karosserie** (`BodyMotion`): Die Autos der Bots neigen sich wie die der Spieler: in Kurven nach außen, beim Bremsen mit der Nase nach
+  unten, beim Beschleunigen mit dem Heck. Gewicht, Federn und Stabilisatoren kommen aus den Daten des Autos: ein Straßenauto neigt sich
+  deutlich, ein GT3 wenig. Das ist nur Optik, Fahrweise und Rundenzeiten bleiben gleich.
 - **Leichte Berührungen** (`BotContacts`): In engen Zweikämpfen verschätzt sich ein Bot manchmal und lehnt sich an den anderen.
   Es gibt einen Rempler, beide wackeln kurz, aber keine großen Unfälle.
 - **Schaden** (`BotDamage`, nach `DAMAGE_MULTIPLIER`): Berührungen mit Bots und Spielern beschädigen Karosserie und Aufhängung.
@@ -149,7 +152,7 @@ Weitere Optionen: `Practice`/`Qualifying` (`Drive` oder `Parked`), `SlipstreamSt
 
 Renn-Verhalten: `ImpatienceSeconds`, `FlashLights`, `FlashLightsDaytime`, `BlueFlags`, `YellowFlags`, `RainGripLoss`.
 
-Menschliches Verhalten: `HumanErrors`, `HumanErrorsBelow`, `HumanErrorsFull`, `Spins`, `LineErrors`, `GrassMoments`, `BotContacts`, `BotDamage`,
+Menschliches Verhalten: `HumanErrors`, `HumanErrorsBelow`, `HumanErrorsFull`, `Spins`, `LineErrors`, `GrassMoments`, `BodyMotion`, `BotContacts`, `BotDamage`,
 `BotDamageFactor`, `RainCaution`, `HighBeams`, `HighBeamRange`, `UsePersonalities`, `Personalities`, `YellowFlagChat`,
 `ChatLanguage`, `UnstuckSeconds`, `GhostAfterSeconds`. Jede dieser Funktionen lässt sich mit `false` abschalten, während der Sitzung auch per Chat (siehe unten).
 

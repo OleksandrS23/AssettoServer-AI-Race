@@ -244,7 +244,13 @@ public static partial class CarDataLoader
             spec.SuspDamageMinKmh = susp.GetFloat("DAMAGE", "MIN_VELOCITY", spec.SuspDamageMinKmh);
             wheelbase = susp.GetFloat("BASIC", "WHEELBASE", 2.6f);
             cgFront = susp.GetFloat("BASIC", "CG_LOCATION", 0.5f);
-            track = MathF.Max(susp.GetFloat("FRONT", "TRACK", 1.6f), susp.GetFloat("REAR", "TRACK", 1.6f));
+            float trackFront = susp.GetFloat("FRONT", "TRACK", 1.6f), trackRear = susp.GetFloat("REAR", "TRACK", 1.6f);
+            track = MathF.Max(trackFront, trackRear);
+            // BASEY: height of the wheels' centres against the centre of gravity (negative = below it)
+            float cgHeight = cgFront * (frontRadius - susp.GetFloat("FRONT", "BASEY", -0.12f)) + (1 - cgFront) * (rearRadius - susp.GetFloat("REAR", "BASEY", -0.12f));
+            spec.Springs = BodySprings.From(mass, wheelbase, cgFront, trackFront, trackRear, cgHeight,
+                susp.GetFloat("FRONT", "SPRING_RATE", 0), susp.GetFloat("REAR", "SPRING_RATE", 0),
+                susp.GetFloat("ARB", "FRONT", 0), susp.GetFloat("ARB", "REAR", 0));
         }
         spec.Wheelbase = wheelbase;
         spec.Length = Math.Clamp(wheelbase + 1.9f, 3.8f, 5.2f);

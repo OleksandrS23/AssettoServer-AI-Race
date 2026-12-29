@@ -102,7 +102,7 @@ public sealed class ExternalCar
     internal int HintIndex = -1;
 }
 
-public sealed class RaceBot
+public sealed partial class RaceBot
 {
     public int Id { get; init; }
     public string Name { get; set; } = "";
@@ -486,6 +486,8 @@ public sealed class RaceWorldSettings
     public bool Spins { get; set; } = true;
     /// <summary>Bots may run wide with wheels on the grass (beyond the track edge).</summary>
     public bool GrassMoments { get; set; } = true;
+    /// <summary>The bodies lean on their springs: out of the corners, nose down under braking, tail down on the gas. Only looks.</summary>
+    public bool BodyMotion { get; set; } = true;
     /// <summary>Imprecise lines of weaker bots: missed apexes, early turn-in, running wide, early braking, hesitant throttle.</summary>
     public bool LineErrors { get; set; } = true;
     /// <summary>How far beyond the track edge (m, car centre) a bot may get.</summary>
@@ -1010,6 +1012,7 @@ public sealed partial class RaceWorld
 
         foreach (var bot in Bots)
         {
+            MoveBody(bot, dt);
             if (bot.Phase is BotPhase.Racing or BotPhase.CoolDown)
                 UpdateTiming(bot);
         }
@@ -2407,16 +2410,10 @@ public sealed partial class RaceWorld
 
         var rotation = new Vector3(
             MathF.Atan2(dir.Z, dir.X) - MathF.PI / 2,
-            (MathF.Atan2(new Vector2(dir.Z, dir.X).Length(), dir.Y) - MathF.PI / 2) * -1f,
-            Line.CamberAt(s) + kerbRoll);
+            (MathF.Atan2(new Vector2(dir.Z, dir.X).Length(), dir.Y) - MathF.PI / 2) * -1f + bot.BodyPitch,
+            Line.CamberAt(s) + kerbRoll + bot.BodyRoll);
 
-        float k = Line.CurvatureAt(s);
-        if (MathF.Abs(k) > 1e-5f)
-        {
-            float r = 1f / MathF.Abs(k) - bot.Offset * MathF.Sign(k);
-            k = MathF.Sign(k) / MathF.Max(r, 4f);
-        }
-        float wheel = MathF.Atan(bot.Car.Wheelbase * k) * 180 / MathF.PI;
+        float wheel = MathF.Atan(bot.Car.Wheelbase * CurvatureAtOffset(s, bot.Offset)) * 180 / MathF.PI;
         wheel = Math.Clamp(wheel + bot.SteerExtraDeg, -32, 32);
 
         var (gear, rpm) = GearAndRpm(bot);

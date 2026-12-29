@@ -341,6 +341,9 @@ public class BotDriverConfiguration : IValidateConfiguration<BotDriverConfigurat
     [YamlMember(Description = "Bots sometimes run wide with two wheels on the grass")]
     public bool GrassMoments { get; set; } = true;
 
+    [YamlMember(Description = "The bots' bodies lean on their springs like the players' cars: outwards in corners, nose down under braking, tail down on the gas. Uses each car's own weight, springs and anti-roll bars. Only looks, lap times stay the same")]
+    public bool BodyMotion { get; set; } = true;
+
     [YamlMember(Description = "Light touches between bots in close fights (no big crashes)")]
     public bool BotContacts { get; set; } = true;
 

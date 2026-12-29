@@ -392,6 +392,7 @@ public sealed class FieldStrength
                     break;
                 case "spins": s.Spins = on; _config.Spins = on; _configWriter.Set("Spins", on); break;
                 case "grass": s.GrassMoments = on; _config.GrassMoments = on; _configWriter.Set("GrassMoments", on); break;
+                case "body": s.BodyMotion = on; _config.BodyMotion = on; _configWriter.Set("BodyMotion", on); break;
                 case "lines": s.LineErrors = on; _config.LineErrors = on; _configWriter.Set("LineErrors", on); break;
                 case "contacts": s.BotContacts = on; _config.BotContacts = on; _configWriter.Set("BotContacts", on); break;
                 case "damage": s.Damage = on && s.DamageRate > 0; break;
@@ -458,6 +459,7 @@ public sealed class FieldStrength
             ["errors"] = s?.HumanErrors ?? false,
             ["spins"] = s?.Spins ?? false,
             ["grass"] = s?.GrassMoments ?? false,
+            ["body"] = s?.BodyMotion ?? false,
             ["takeover"] = _config.TakeOverDisconnectedPlayers,
             ["lines"] = s?.LineErrors ?? false,
             ["contacts"] = s?.BotContacts ?? false,

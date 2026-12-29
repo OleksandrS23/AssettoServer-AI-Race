@@ -177,6 +177,7 @@ public sealed class StrengthCalibration
             GrassMoments = template.GrassMoments,
             LineErrors = template.LineErrors,
             GrassAllowance = template.GrassAllowance,
+            BodyMotion = false, // only looks
             BotContacts = false,
             Damage = false,
             FuelRate = 1,

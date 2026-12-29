@@ -51,6 +51,7 @@ public static class Simulator
             RainIntensity = o.Float("rain", 0),
             Spins = !o.Has("no-spins"),
             GrassMoments = !o.Has("no-grass"),
+            BodyMotion = !o.Has("no-body"),
             BotContacts = !o.Has("no-contacts"),
             Damage = !o.Has("no-damage"),
             GripFactor = o.Float("grip", 1),
