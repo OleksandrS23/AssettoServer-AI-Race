@@ -485,9 +485,25 @@ public sealed partial class BotDriverService : IHostedService, IDrivenCars
         }
     }
 
+    // The bots' clock goes in steps of exactly one send interval (idea from the bots-physics branch). The game places other cars by the
+    // rhythm of the updates more than by the time in them: a pose taken a few ms off (late wake-up, the bots' own tick time) is drawn
+    // where the car isn't, and jumps back with the next one.
+    private long _tickMs;
+
+    private long NextTickMs()
+    {
+        long server = _sessionManager.ServerTimeMilliseconds;
+        long interval = 1000 / Math.Max((int)_serverConfig.Server.RefreshRateHz, 1);
+        long next = _tickMs + interval;
+        // off by a whole interval (the server stalled, or idled without players): start again from its clock
+        _tickMs = Math.Abs(server - next) >= interval ? server : next;
+        return _tickMs;
+    }
+
     private void Tick(RaceWorld world)
     {
-        double now = Now;
+        long tickMs = NextTickMs();
+        double now = tickMs / 1000.0;
         var session = _sessionManager.CurrentSession;
 
         // race start
@@ -547,7 +563,7 @@ public sealed partial class BotDriverService : IHostedService, IDrivenCars
         _grid.FinishSessionEarly(session);
         world.Advance(now);
 
-        long serverTime = _sessionManager.ServerTimeMilliseconds;
+        long serverTime = tickMs; // the moment the poses are for, not the one after working them out
         var lights = Lights();
         bool signalTest = world.SignalTestPhase(now) != 0;
         if (signalTest) lights = CarStatusFlags.LightsOn | CarStatusFlags.HighBeamsOff;
