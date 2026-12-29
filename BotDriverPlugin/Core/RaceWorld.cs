@@ -1211,6 +1211,8 @@ public sealed partial class RaceWorld
         bool alongside = false;
         float squeezeAheadSpeed = float.MaxValue;
         float yieldSpeed = float.MaxValue;
+        Neighbor? inLane = null; // the next car straight ahead: not always the nearest one (that may be the target beside my lane)
+        float inLaneGap = float.MaxValue;
         float lookAhead = MathF.Max(50, me.Speed * 3);
         bool cautious = _now < me.CautiousUntil;
         float cornerSign = NextCornerSign(myS, 200);
@@ -1252,11 +1254,14 @@ public sealed partial class RaceWorld
                 // who backs out if the two of us get squeezed: the car behind, or when level, the one on the outside of the next corner.
                 // Careful drivers back out early (even when nearly level), aggressive ones hold on until the other is clearly ahead.
                 float give = me.Clone != null ? 0.15f : me.Driver.Personality.Room;
-                float hold = Math.Clamp(0.5f - 0.6f * (give - 0.15f), 0.1f, 0.85f);
+                float hold = YieldHold(give);
                 if (!o.IsBot) hold = MathF.Min(hold, 0.5f); // never hold on against a player
+                // between two bots both have to come to the same answer: with each one judging only by his own limit, two careful drivers
+                // half a car apart both backed out, each a little slower than the other, until they stood still on the track
+                float otherHold = o.IsBot ? YieldHold(o.Bot!.Clone != null ? 0.15f : o.Bot.Driver.Personality.Room) : 1 - hold;
                 bool iYield;
                 if (ds > me.Car.Length * hold) iYield = true;
-                else if (ds < -me.Car.Length * (1 - hold)) iYield = false;
+                else if (ds < -(o.IsBot ? o.Length : me.Car.Length) * otherHold) iYield = false;
                 else if (o.IsBot && MathF.Abs(give - o.Bot!.Driver.Personality.Room) > 0.3f) iYield = give > o.Bot.Driver.Personality.Room;
                 else if (cornerSign != 0 && MathF.Abs(dOff) > 0.2f)
                 {
@@ -1283,6 +1288,12 @@ public sealed partial class RaceWorld
             {
                 bool inPath = MathF.Abs(dOff) < latClear || MathF.Abs(o.Offset - me.TargetOffset) < latClear;
                 float gap = ds - longClear;
+                float bodies = (me.Car.Width + o.Width) / 2 + 0.1f;
+                if (gap < inLaneGap && (MathF.Abs(dOff) < bodies || MathF.Abs(o.Offset - me.TargetOffset) < bodies)) // here, or where I'm moving to
+                {
+                    inLane = o;
+                    inLaneGap = gap;
+                }
                 if (inPath && gap < aheadGap)
                 {
                     ahead = o;
@@ -1625,9 +1636,14 @@ public sealed partial class RaceWorld
                 float aSpeed = a.IsBot ? a.Speed : MathF.Max(0, a.Speed + MathF.Min(0, a.Accel) * 0.25f);
                 if (!a.IsBot) followGap += MathF.Max(0, me.Speed - aSpeed) * 0.15f + 0.5f;
                 float vFollow = aSpeed + (aheadGap - followGap) * 0.8f;
+                vFollow = MathF.Min(vFollow, SafeClosingSpeed(me, a, aSpeed, aheadGap));
                 vTarget = MathF.Min(vTarget, MathF.Max(0, vFollow));
             }
         }
+
+        // pulling out beside the car I attack doesn't make the one in front of him go away
+        if (inLane is { } il && il.Id != ahead?.Id && (il.Speed > 3 || me.Speed > 10))
+            vTarget = MathF.Min(vTarget, SafeClosingSpeed(me, il, il.Speed, inLaneGap));
 
         _diagPlayer = false;
         if (_now - me.LastBlockedAt > 4)
@@ -1919,6 +1935,9 @@ public sealed partial class RaceWorld
     private float KerbAllowance(RaceBot me)
         => me.Clone != null ? me.Car.Width / 2 - CloneProfile.KerbLimit + 0.2f : MathF.Max(0, -EdgeMarginFor(me)) + 0.05f;
 
+    /// <summary>Share of a car length the other one may be ahead before this driver backs out (<paramref name="room"/>: the personality's).</summary>
+    private static float YieldHold(float room) => Math.Clamp(0.5f - 0.6f * (room - 0.15f), 0.1f, 0.85f);
+
     /// <summary>Room left to a car alongside: the personality's (careful drivers leave more, aggressive ones squeeze), never less to players.</summary>
     private float SideMarginFor(RaceBot me, in Neighbor o)
     {
@@ -1970,6 +1989,17 @@ public sealed partial class RaceWorld
     {
         double u1 = 1.0 - _rng.NextDouble(), u2 = _rng.NextDouble();
         return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2 * Math.PI * u2);
+    }
+
+    /// <summary>
+    /// The fastest a driver may come up behind another car and still slow down to its speed in the room there is. While the car in front
+    /// brakes too, only the little that my brakes have on top of his is left for that.
+    /// </summary>
+    private float SafeClosingSpeed(RaceBot me, in Neighbor o, float speed, float gap)
+    {
+        float mine = me.Car.BrakeAt(me.Speed, DriverProfile.BrakeSkill(me.Driver.Pace) * Settings.GripFactor * me.CarGrip, me.MassRatio);
+        float spare = MathF.Max(1f, mine - MathF.Max(0, -(o.IsBot ? o.Bot!.Accel : o.Accel)));
+        return speed + MathF.Sqrt(2 * spare * MathF.Max(0, gap - 1));
     }
 
     private Neighbor? FindNeighbor(int id)
