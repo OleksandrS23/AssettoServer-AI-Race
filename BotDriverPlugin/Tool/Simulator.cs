@@ -85,13 +85,14 @@ public static class Simulator
             return s;
         }
 
+        var generic = new CarSpec(); // one for everybody: the calibration is kept per car
         var rng = new Random(seed);
         int n = hotlap ? 1 : botCount;
         var strengths = hotlap ? [strength] : StrengthCalibration.Distribute(n, strength, spread, o.Has("random-spread"), rng);
         for (int i = 0; i < n; i++)
         {
             string model = models.Length > 0 ? models[i % models.Length] : "generic_gt3";
-            var spec = models.Length > 0 ? SpecFor(model) : new CarSpec();
+            var spec = models.Length > 0 ? SpecFor(model) : generic;
             if (!calibrations.TryGetValue(spec, out var cal))
             {
                 cal = StrengthCalibration.Measure(line, spec, settings);
@@ -198,6 +199,16 @@ public static class Simulator
         double maxTime = hotlap ? 60 * 20 : laps * 60 * 12 + 120;
         world.PitStopCompleted += (bot, t, fuel, tyres) =>
             Console.WriteLine($"  PIT {bot.Name,-20} lap {bot.LapsCompleted + 1} {bot.PitReason,-9} {t,5:F1} s stationary, +{fuel:F0} l{(tyres ? ", tyres" : "")}");
+        // --incidents: every contact with place, speeds and what both were up to
+        if (o.Has("incidents"))
+            world.Incident += (id, otherId, kind, text) =>
+            {
+                if (kind is not ("contact" or "crash")) return;
+                string About(int x) => world.Bots.FirstOrDefault(b => b.Id == x) is { } b
+                    ? $"#{b.Id} {b.Driver.Personality.Name} {b.Driver.Level:F0}% lap {b.LapsCompleted + 1} s {line.WrapS((float)b.Distance):F0} off {b.Offset:F1} {b.Speed * 3.6f:F0} km/h [{world.Intention(b)}]"
+                    : "player";
+                Console.WriteLine($"  HIT {now,6:F1}s {kind} {text}: {About(id)} -> {About(otherId)}");
+            };
         world.LapCompleted += (bot, lap) =>
         {
             if (hotlap || o.Has("verbose"))

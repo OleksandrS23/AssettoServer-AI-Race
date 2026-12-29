@@ -1,3 +1,4 @@
+using AssettoServer.Network.Tcp;
 using AssettoServer.Server;
 using AssettoServer.Server.Configuration;
 using AssettoServer.Server.Extensions;
@@ -88,6 +89,8 @@ public sealed class RaceView : BackgroundService
         _shared = shared.ToList();
         TrackKey = TrackMap.Key(serverConfig.Server.Track, serverConfig.Server.TrackConfig);
         _sessionManager.SessionChanged += OnSessionChanged;
+        entryCarManager.ClientConnected += (c, _) => c.Collision += OnCollision;
+        entryCarManager.ClientDisconnected += (c, _) => c.Collision -= OnCollision;
     }
 
     /// <summary>"ks_nordschleife-nordschleife".</summary>
@@ -322,13 +325,55 @@ public sealed class RaceView : BackgroundService
             },
             cars = ordered,
             lastRace = lastRace == null ? null : new { at = lastRaceAt.ToString("HH:mm"), rows = lastRace },
+            touches = Touches(),
             health = Health()
         };
+    }
+
+    // ---- who touched whom in this session, for the admin state: players from their own collision messages, bots from their plugin
+    private const int MaxTouches = 2000;
+    private const int ScrapeMs = 2000; // the game reports again and again while two cars rub: without a report for this long, the next one is another
+    private readonly List<CarTouch> _touches = [];
+    private readonly Dictionary<(byte Car, int Other), long> _lastTouch = new();
+    private long _touchesSince;
+
+    private void OnCollision(ACTcpClient sender, CollisionEventArgs args)
+    {
+        long now = _sessionManager.ServerTimeMilliseconds;
+        string? other = args.TargetCar is { } target ? Driven(target)?.Name ?? target.Client?.Name : null;
+        if (args.TargetCar != null && other == null) return; // an empty slot
+        lock (_touches)
+        {
+            var key = (sender.SessionId, args.TargetCar?.SessionId ?? -1);
+            bool scrape = _lastTouch.TryGetValue(key, out long last) && now - last < ScrapeMs;
+            _lastTouch[key] = now;
+            if (!scrape && _touches.Count < MaxTouches) _touches.Add(new CarTouch(now, sender.Name ?? "", other));
+        }
+    }
+
+    /// <summary>[time (same clock as the cars' "ts"), name, name of the other car or null for a wall], oldest first. A touch can be in it from both cars.</summary>
+    private List<object?[]> Touches()
+    {
+        List<CarTouch> all;
+        long since;
+        lock (_touches)
+        {
+            all = _touches.ToList();
+            since = _touchesSince;
+        }
+        foreach (var d in _drivers) all.AddRange(d.TouchesSince(since));
+        return all.OrderBy(t => t.Time).TakeLast(MaxTouches).Select(t => new object?[] { t.Time, t.Name, t.Other }).ToList();
     }
 
     // ---- the last race's classification for the admin page
     private void OnSessionChanged(SessionManager sender, SessionChangedEventArgs args)
     {
+        lock (_touches)
+        {
+            _touches.Clear();
+            _lastTouch.Clear();
+            _touchesSince = _sessionManager.ServerTimeMilliseconds;
+        }
         var race = args.PreviousSession;
         if (race?.Configuration.Type != SessionType.Race || race.Results == null) return;
         var rows = race.Results.Where(r => r.Value.NumLaps > 0).OrderByDescending(r => r.Value.NumLaps).ThenBy(r => r.Value.TotalTime).ToList();

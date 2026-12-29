@@ -65,7 +65,12 @@ public interface IDrivenCars
     bool Ready { get; }
     /// <summary>Spins and crashes of its cars for spectators (live page), oldest first, numbered so a reader can skip what it has seen.</summary>
     IReadOnlyList<DrivenCarEvent> SpectatorEvents => [];
+    /// <summary>Contacts of its cars with other cars after <paramref name="since"/> (server time, ms), oldest first.</summary>
+    IReadOnlyList<CarTouch> TouchesSince(long since) => [];
 }
+
+/// <summary>Two cars touched, or a car hit something that isn't a car (<see cref="Other"/> null). <see cref="Time"/> is server time in ms.</summary>
+public sealed record CarTouch(long Time, string Name, string? Other);
 
 /// <summary>A moment worth showing spectators: <see cref="Number"/> counts up, <see cref="Text"/> is ready to show (German).</summary>
 public sealed record DrivenCarEvent(long Number, string Text);

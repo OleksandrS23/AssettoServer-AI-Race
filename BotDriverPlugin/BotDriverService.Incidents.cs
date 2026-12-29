@@ -15,6 +15,14 @@ public sealed partial class BotDriverService
     private readonly List<IncidentEntry> _incidents = [];
     private readonly List<DrivenCarEvent> _spectator = [];
     private long _spectatorNumber;
+    private const int MaxTouches = 2000;
+    private readonly List<CarTouch> _touches = [];
+
+    /// <summary>Contacts of bots with bots and players (IDrivenCars).</summary>
+    public IReadOnlyList<CarTouch> TouchesSince(long since)
+    {
+        lock (_lock) return _touches.Where(t => t.Time >= since).ToList();
+    }
 
     /// <summary>Spins, crashes and stopped bots for the live page (IDrivenCars).</summary>
     public IReadOnlyList<DrivenCarEvent> SpectatorEvents
@@ -59,6 +67,11 @@ public sealed partial class BotDriverService
             CarName(carId), kind, text, otherId >= 0 ? CarName(otherId) : null, where));
         if (_incidents.Count > MaxIncidents) _incidents.RemoveRange(0, _incidents.Count - MaxIncidents);
         SaveIncident(_incidents[^1]);
+        if (kind is "contact" or "crash" && otherId >= 0)
+        {
+            _touches.Add(new CarTouch(_sessionManager.ServerTimeMilliseconds, ShownName(carId), ShownName(otherId)));
+            if (_touches.Count > MaxTouches) _touches.RemoveAt(0);
+        }
 
         // for spectators: what you would see on TV (contacts with players come from the players' own collision messages)
         string at = where != null ? $" ({where})" : "";
@@ -126,6 +139,10 @@ public sealed partial class BotDriverService
             Serilog.Log.Debug(ex, "BotDriver: incident log not readable");
         }
     }
+
+    /// <summary>The name the car has on the live pages: a clone carries its player's name.</summary>
+    private string ShownName(int id)
+        => _slotsBySessionId.TryGetValue((byte)id, out var slot) && slot is { Active: true, TakeoverGuid: not null } ? slot.TakeoverPlayer : CarName(id);
 
     private string CarName(int id)
     {

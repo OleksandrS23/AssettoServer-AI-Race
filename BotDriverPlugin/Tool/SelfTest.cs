@@ -111,6 +111,7 @@ public static class SelfTest
         // pit stops: pit lane parallel to the first straight, heavy fuel use
         FlagTest(line);
         HumanTest(line);
+        QueueTest(line);
         StuckTest(line);
         PitTest(line);
         CloneTest(line);
@@ -223,6 +224,57 @@ public static class SelfTest
         Check($"clone drives the player's line (average offset {offSum / Math.Max(1, offN):F2} m)", MathF.Abs(offSum / Math.Max(1, offN) - avgOffset) < 0.6f);
     }
 
+    private static void QueueTest(RacingLine line)
+    {
+        // Two careful drivers side by side all around the lap: one gives way, not both (they used to slow each other down to a standstill).
+        int stuck = 0, runs = 0;
+        float slowest = float.MaxValue;
+        for (float s = 100; s < line.Length - 100; s += 90)
+        for (int gap = 0; gap <= 3; gap++)
+        {
+            runs++;
+            var w = Queue(line, 1, true, ("Chill", 96), ("Chill", 90));
+            w.PlaceAt(w.Bots[0], s, -1.3f, BotPhase.Racing);
+            w.PlaceAt(w.Bots[1], s + gap, 1.3f, BotPhase.Racing);
+            foreach (var b in w.Bots) b.Speed = 40;
+            float low = float.MaxValue;
+            for (double t = 0.05; t < 12; t += 0.05) { w.Advance(t); low = MathF.Min(low, w.Bots.Max(b => b.Speed)); }
+            slowest = MathF.Min(slowest, low);
+            if (low < 5) stuck++;
+        }
+        Check($"side by side, {runs} places: {stuck} standstills (slowest {slowest * 3.6f:F0} km/h)", stuck == 0);
+
+        // A full grid with the slowest in front, the worst case for pile-ups
+        int hard = 0, driven = 0;
+        for (int seed = 1; seed <= 4; seed++)
+        {
+            var w = Queue(line, seed, false, Enumerable.Range(0, 20).Select(i => (Personality.Defaults()[i % Personality.Defaults().Count].Personality.Name, 76f + i)).ToArray());
+            w.Incident += (_, _, kind, _) => hard += kind == "crash" ? 1 : 0; // over 30 km/h
+            for (double t = 0.05; t < 240; t += 0.05) w.Advance(t);
+            driven += w.Bots.Sum(b => b.LapsCompleted);
+        }
+        Check($"full grid, slowest in front: {hard} hits over 30 km/h in 4 races, {driven} laps", hard <= 2 && driven > 0);
+    }
+
+    private static RaceWorld Queue(RacingLine line, int seed, bool started, params (string Personality, float Strength)[] drivers)
+    {
+        var w = new RaceWorld(line, new RaceWorldSettings { Seed = seed, RaceStartTime = started ? -100 : 0 });
+        for (int i = 0; i < drivers.Length; i++)
+        {
+            var d = DriverProfile.FromStrength(drivers[i].Strength, 0, 60);
+            d.Personality = Personality.BuiltIn(drivers[i].Personality)!;
+            d.Pace = 0.9f + 0.001f * drivers[i].Strength;
+            var bot = new RaceBot { Id = i, Name = $"Q{i}", Car = QueueCar, Driver = d };
+            w.Bots.Add(bot);
+            w.PlaceAtGridSlot(bot, i);
+        }
+        w.StartRace(0);
+        w.Advance(0);
+        return w;
+    }
+
+    private static readonly CarSpec QueueCar = new();
+
     private static void HumanTest(RacingLine line)
     {
         var world = new RaceWorld(line, new RaceWorldSettings { Seed = 9, RaceStartTime = -100, Damage = true, DamageRate = 1 });
@@ -256,7 +308,8 @@ public static class SelfTest
         int mistakes = world.Bots.Sum(b => b.MistakeCount);
         Check($"human errors: {mistakes} mistakes, {world.Bots.Sum(b => b.SpinCount)} spins, {world.Bots.Sum(b => b.ContactCount)} contacts, slides {sawYaw}, lock-ups {sawLock}",
             mistakes > 5 && sawYaw && finite);
-        Check($"grass: at most {maxBeyond:F2} m beyond the edge", maxBeyond <= world.Settings.GrassAllowance + 0.55f);
+        // the widest there is on purpose: an attacker who dived in far too late (RollBrakingMistake, up to 3.5 m and 0.5 m on top)
+        Check($"grass: at most {maxBeyond:F2} m beyond the edge", maxBeyond <= 4.05f);
         Check("everybody keeps racing", world.Bots.All(b => b.LapsCompleted >= 5));
 
         // damage and repair

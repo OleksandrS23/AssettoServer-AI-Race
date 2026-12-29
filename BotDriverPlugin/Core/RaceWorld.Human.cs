@@ -562,7 +562,12 @@ public sealed partial class RaceWorld
             // me behind, other in front
             float impact = closing * 3.6f + 2;
             if (impact > 30) RaiseYellow(me.Id, true, Line.WrapS((float)me.Distance), "crash");
-            other.Speed = MathF.Min(other.Speed + MathF.Min(1.5f, impact / 20f), MathF.Max(other.Speed, me.Speed));
+            // the two cars share the speed like in a real shunt: the one behind isn't stopped dead by the one in front (it used to drop to
+            // that car's speed at once, so one touch in a queue became a pile-up with everybody behind)
+            float mine = me.Car.ReferenceMass * me.MassRatio, his = other.Car.ReferenceMass * other.MassRatio;
+            float shared = (me.Speed * mine + other.Speed * his) / (mine + his);
+            me.Speed = MathF.Min(me.Speed, shared);
+            other.Speed = MathF.Max(other.Speed, shared);
             AddDamage(me, 0, impact);
             AddDamage(other, 1, impact);
             Wobble(other, Math.Clamp(impact / 40f, 0.15f, 0.5f));
