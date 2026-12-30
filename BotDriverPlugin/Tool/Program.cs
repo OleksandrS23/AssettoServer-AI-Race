@@ -35,6 +35,7 @@ public static class Program
                 "car" => Car(opts),
                 "acd" => Acd(opts),
                 "selftest" => SelfTest.Run(opts),
+                "close" => CloseRacing.Run(opts),
                 "strength" => Strength(opts),
                 "width" => Width(opts),
                 "height" => Height(opts),
@@ -67,6 +68,7 @@ public static class Program
             grid  --ac <assettocorsa dir> | --track <track dir> --layout <layout>  [--out grid.json]
             car   --ac <assettocorsa dir> | --cars <cars dir>  --model <car>
             selftest                 (offline checks on a synthetic track, no game files needed)
+            close [--track <track dir>] [--races 10] [--verbose] | --meet [kind] [--seed n]   (a scripted person in the middle of the bots: touches counted)
             """);
     }
 

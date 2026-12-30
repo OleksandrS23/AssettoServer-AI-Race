@@ -119,6 +119,7 @@ public static class SelfTest
         PlayerInPitsTest(line);
         PassingThePitsTest(line);
         SlowPlayerTest(line);
+        BesidePlayerTest(line);
         EdgeTest(line);
         CloneTest(line);
         TyreTest(line);
@@ -814,6 +815,44 @@ public static class SelfTest
         Check($"slow player: two bots come past him ({passes} passes in {runs} runs), {hits} contacts, hardest {worst:F0} km/h", hits <= 1 && passes > runs);
     }
 
+    /// <summary>The touches of recorded races, 100 variations of each: a bot looks ahead for the player beside or in front of it.</summary>
+    private static void BesidePlayerTest(RacingLine line)
+    {
+        // at most this many touches in 100 (before: 4, 35, 1 and 7)
+        int[] most = [2, 3, 1, 1];
+        for (int k = 0; k < CloseRacing.Meetings.Length; k++)
+        {
+            var (touched, hard, _) = CloseRacing.MeetAll(line, k, 100);
+            Check($"a player beside or ahead, {CloseRacing.Meetings[k]}: {touched} of 100 touched, {hard} hard", touched <= most[k]);
+        }
+        // a player who stands on the road (or crawls along) must not hold everybody up for good
+        int past = 0, cars = 0;
+        foreach (float at in new[] { 300f, Straight + 60, Straight + 125 })
+            foreach (float off in new[] { -2f, 0f, 2f })
+                foreach (float v in new[] { 0f, 3f })
+                {
+                    var world = new RaceWorld(line, new RaceWorldSettings { Seed = 3, HumanErrors = false, PlayerSideMargin = 1, SideMargin = 0.8f, PlayerOverlap = 5 });
+                    for (int i = 0; i < 3; i++, cars++)
+                    {
+                        world.Bots.Add(new RaceBot { Id = i, Name = $"P{i}", Car = new CarSpec(), Driver = DriverProfile.FromLevel(88, 10), RemainingLaps = int.MaxValue });
+                        world.Bots[i].Driver.Personality = Personality.Defaults()[i].Personality;
+                        world.PlaceAt(world.Bots[i], at - 130 - 25 * i, 0, BotPhase.Racing);
+                        world.Bots[i].Speed = 25;
+                    }
+                    world.Advance(0);
+                    var ext = world.GetOrAddExternal(77);
+                    float s = at;
+                    for (double t = 0.02; t < 60; t += 0.02)
+                    {
+                        s += v * 0.02f;
+                        world.UpdateExternal(ext, line.PositionAt(s, off), line.ForwardAt(s) * v, true, t);
+                        world.Advance(t);
+                    }
+                    past += world.Bots.Count(b => b.Distance > s + 20);
+                }
+        Check($"a player who stands or crawls on the road: {past} of {cars} bots get round him in a minute (30 before they looked ahead for players)", past >= 28);
+    }
+
     /// <summary>Who drives past close to the pit lane isn't in the pits (his lap would count as one through the pits), who drives in it is.</summary>
     private static void PassingThePitsTest(RacingLine line)
     {
@@ -884,7 +923,7 @@ public static class SelfTest
     private static float ExpectedLength => 2 * Straight + 2 * MathF.PI * Radius;
 
     /// <summary>Oval: two 600 m straights, two left-hand 180° corners with R=80 m, 12 m wide. The line hugs the inside in the corners.</summary>
-    private static FastLanePoint[] SyntheticTrack()
+    internal static FastLanePoint[] SyntheticTrack()
     {
         var pts = new List<FastLanePoint>();
         void Add(Vector3 pos, Vector3 fwd, float insideRoom)
